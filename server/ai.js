@@ -5,7 +5,7 @@ async function groqJson(system, content, { apiKey = process.env.GROQ_API_KEY, fe
   if (!apiKey) throw new Error('AI_UNAVAILABLE');
   const response = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.GROQ_AI_MODEL || 'llama-3.1-8b-instant', temperature: 0,
+    body: JSON.stringify({ model: process.env.GROQ_AI_MODEL || 'openai/gpt-oss-20b', temperature: 0,
       response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content }] }),
     signal: AbortSignal.timeout(10000),
   });
