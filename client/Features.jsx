@@ -1,0 +1,71 @@
+import React, { useEffect, useState } from 'react';
+
+async function request(path, { method = 'GET', body, token } = {}) {
+  const response = await fetch(path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  let data; try { data = await response.json(); } catch { throw new Error('The server returned an unexpected response.'); }
+  if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
+  return data;
+}
+
+export default function Features({ innings, legalBalls, lastSeq, liveEvent }) {
+  const [tab, setTab] = useState('predictions');
+  const [session, setSession] = useState(() => { try { return JSON.parse(sessionStorage.getItem('krikbuzz-session') || 'null'); } catch { return null; } });
+  const [signup, setSignup] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [bucket, setBucket] = useState('0-5');
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [chat, setChat] = useState([]);
+  const [text, setText] = useState('');
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const token = session?.token;
+  const over = Math.floor(legalBalls / 6) + 1;
+  const locked = legalBalls % 6 !== 0 || legalBalls >= 120;
+
+  useEffect(() => {
+    let cancelled = false;
+    request('/api/matches/demo/leaderboard').then(data => { if (!cancelled) setLeaderboard(data.leaderboard || []); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [lastSeq]);
+  useEffect(() => {
+    if (liveEvent?.type !== 'chat') return;
+    setChat(previous => previous.some(item => item.id === liveEvent.id) ? previous : [...previous, liveEvent].slice(-50));
+  }, [liveEvent]);
+
+  async function perform(action) {
+    setError(''); setNotice(''); setBusy(true);
+    try { await action(); } catch (err) { setError(err.message || 'Something went wrong.'); } finally { setBusy(false); }
+  }
+  const authenticate = event => { event.preventDefault(); void perform(async () => {
+    const data = await request(`/api/auth/${signup ? 'signup' : 'login'}`, { method: 'POST', body: signup ? { name, email, password } : { email, password } });
+    sessionStorage.setItem('krikbuzz-session', JSON.stringify(data)); setSession(data); setPassword(''); setNotice(`Signed in as ${data.user.name}.`);
+  }); };
+  const signOut = () => { sessionStorage.removeItem('krikbuzz-session'); setSession(null); setNotice('Signed out.'); setError(''); };
+  const predict = () => void perform(async () => { await request('/api/matches/demo/predictions', { method: 'POST', token, body: { innings, over, bucket } }); setNotice(`Prediction saved for over ${over}.`); });
+  const sendChat = event => { event.preventDefault(); void perform(async () => { await request('/api/matches/demo/chat', { method: 'POST', token, body: { text } }); setText(''); }); };
+  const ask = event => { event.preventDefault(); void perform(async () => { const data = await request('/api/matches/demo/ask', { method: 'POST', body: { question } }); setAnswer(data.answer); }); };
+  const tabs = [['predictions', 'Predict'], ['chat', 'Chat'], ['ask', 'Ask']];
+  const navigateTabs = event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const current = tabs.findIndex(([id]) => id === tab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    setTab(tabs[next][0]); setError(''); setNotice('');
+    event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+  };
+
+  return <section className="features-card" aria-label="Match activities">
+    <p className="kicker">GET IN THE GAME</p><h2>Match centre</h2>
+    <div className="feature-tabs" role="tablist" aria-label="Match activities" onKeyDown={navigateTabs}>{tabs.map(([id, label]) => <button type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} key={id} onClick={() => { setTab(id); setError(''); setNotice(''); }}>{label}</button>)}</div>
+    {error && <p className="feature-error" role="alert">{error}</p>}{notice && <p className="feature-notice" role="status">{notice}</p>}
+    {!session ? <form className="feature-form" onSubmit={authenticate}><p>Sign in to make predictions and join the conversation.</p>{signup && <label>Name<input value={name} onChange={event => setName(event.target.value)} autoComplete="name" required maxLength={100} /></label>}<label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label><button className="primary-button" disabled={busy}>{signup ? 'Create account' : 'Sign in'}</button><button className="text-button" type="button" onClick={() => setSignup(!signup)}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button></form> : <div className="signed-in">Signed in as <strong>{session.user.name}</strong><button type="button" className="text-button" onClick={signOut}>Sign out</button></div>}
+    {tab === 'predictions' && <div className="feature-content" role="tabpanel"><h3>Predict the next over</h3><p>Innings {innings} · Over {over}. Pick a runs range before the over starts.</p><div className="bucket-options">{['0-5', '6-10', '11+'].map(value => <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)}>{value}</button>)}</div><button type="button" className="primary-button" disabled={!token || locked || busy} onClick={predict}>Submit prediction</button><p className="feature-hint">{!token ? 'Sign in to predict.' : locked ? 'Predictions are locked while this over is underway.' : 'Predictions close when the over starts.'}</p><h3>Leaderboard</h3>{leaderboard.length ? <ol className="leaderboard">{leaderboard.slice(0, 10).map(row => <li key={row.id}><span>{row.name}</span><strong>{row.points} pts</strong></li>)}</ol> : <p>No predictions yet. Be the first!</p>}</div>}
+    {tab === 'chat' && <div className="feature-content" role="tabpanel"><h3>Fan chat</h3><p>Be respectful. Messages are moderated; limit five per ten seconds.</p><div className="chat-feed" aria-live="polite">{chat.length ? chat.map(item => <p key={item.id}><strong>{item.user?.name || 'Fan'}:</strong> {item.text}</p>) : <p>New messages will appear here while you’re connected.</p>}</div><form className="feature-form" onSubmit={sendChat}><label>Message<input value={text} onChange={event => setText(event.target.value)} maxLength={500} required disabled={!token} /></label><button className="primary-button" disabled={!token || busy}>Send message</button></form></div>}
+    {tab === 'ask' && <div className="feature-content" role="tabpanel"><h3>Ask the match</h3><p>Ask about the current score, wickets, overs, or run rate.</p><form className="feature-form" onSubmit={ask}><label>Question<input value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required placeholder="What is the score?" /></label><button className="primary-button" disabled={busy}>Ask</button></form>{answer && <p className="answer" role="status">{answer}</p>}</div>}
+  </section>;
+}
