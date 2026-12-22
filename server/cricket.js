@@ -26,3 +26,25 @@ export function makeDelivery(random = Math.random) {
   if (roll < 0.94) return { runs: 4, wicket: false, legal: true };
   return { runs: 6, wicket: false, legal: true };
 }
+
+export function runBucket(runs) {
+  return runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+';
+}
+
+// Interpret the brief's "next one" as either adjacent bucket; confirm with organisers.
+export function predictionPoints(predicted, actual) {
+  const buckets = ['0-5', '6-10', '11+'];
+  const distance = Math.abs(buckets.indexOf(predicted) - buckets.indexOf(actual));
+  return distance === 0 ? 10 : distance === 1 ? 3 : 0;
+}
+
+export function runsInCurrentOver(balls) {
+  let legal = 0, runs = 0, previousWasLegal = false;
+  for (const ball of balls) {
+    if (previousWasLegal && legal > 0 && legal % 6 === 0) runs = 0;
+    runs += Number(ball.runs) || 0;
+    if (ball.legal) legal += 1;
+    previousWasLegal = ball.legal;
+  }
+  return runs;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDelivery, summarizeBalls } from '../server/cricket.js';
+import { makeDelivery, summarizeBalls, runBucket, predictionPoints, runsInCurrentOver } from '../server/cricket.js';
 
 test('scorecard counts only legal balls towards overs and run rate', () => {
   const balls = [
@@ -19,4 +19,17 @@ test('empty innings has a safe run rate', () => {
 test('simulator can produce a wicket and a six', () => {
   assert.deepEqual(makeDelivery(() => 0.01), { runs: 0, wicket: true, legal: true });
   assert.deepEqual(makeDelivery(() => 0.99), { runs: 6, wicket: false, legal: true });
+});
+
+test('prediction buckets include their boundaries and adjacent buckets earn three points', () => {
+  assert.deepEqual([0, 5, 6, 10, 11].map(runBucket), ['0-5', '0-5', '6-10', '6-10', '11+']);
+  assert.equal(predictionPoints('6-10', '6-10'), 10);
+  assert.equal(predictionPoints('0-5', '6-10'), 3);
+  assert.equal(predictionPoints('11+', '0-5'), 0);
+});
+
+test('over totals include illegal deliveries without counting them as legal balls', () => {
+  const previous = Array.from({ length: 6 }, () => ({ runs: 1, legal: true }));
+  const current = [{ runs: 1, legal: false }, ...Array.from({ length: 6 }, () => ({ runs: 2, legal: true }))];
+  assert.equal(runsInCurrentOver([...previous, ...current]), 13);
 });

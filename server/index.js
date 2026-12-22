@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
-import { makeDelivery, summarizeBalls } from './cricket.js';
+import { makeDelivery, summarizeBalls, runBucket, predictionPoints, runsInCurrentOver } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
+import { createPredictionRouter } from './predictions.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; see .env.example');
@@ -19,6 +20,7 @@ await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));
+app.use('/api/matches', createPredictionRouter({ pool, secret: process.env.JWT_SECRET }));
 const server = createServer(app);
 const sockets = new WebSocketServer({ noServer: true });
 let simulatorBusy = false;
@@ -100,6 +102,12 @@ async function simulateBall() {
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', ['demo'])).rows[0].seq;
     const ball = makeDelivery();
     const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', ['demo', nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
+    if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
+      const bucket = runBucket(runsInCurrentOver([...all, ball]));
+      const over = (score.legalBalls + 1) / 6;
+      const predictions = await client.query('SELECT id,bucket FROM predictions WHERE match_id=$1 AND innings=$2 AND over_number=$3 AND points IS NULL FOR UPDATE', ['demo', innings, over]);
+      for (const prediction of predictions.rows) await client.query('UPDATE predictions SET points=$1 WHERE id=$2', [predictionPoints(prediction.bucket, bucket), prediction.id]);
+    }
     await client.query('COMMIT');
     hub.publish(ballJson(result.rows[0]));
   } catch (err) {
