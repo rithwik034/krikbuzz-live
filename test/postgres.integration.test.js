@@ -7,6 +7,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createAuthRouter } from '../server/auth.js';
 import { createPredictionRouter, scoreCompletedOver } from '../server/predictions.js';
 import { createChatRouter } from '../server/chat.js';
+import { createAskRouter } from '../server/ai.js';
 
 test('Postgres schema, account, prediction locking and leaderboard work together', { timeout: 30000 }, async t => {
   const db = new PGlite();
@@ -29,6 +30,7 @@ test('Postgres schema, account, prediction locking and leaderboard work together
     if (text === 'unavailable') throw new Error('offline');
     return text !== 'blocked';
   } }));
+  app.use('/api/matches', createAskRouter({ pool, classify: async question => question === 'What is the score?' ? 'score' : 'unsupported' }));
   app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'database error' }); });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -61,4 +63,9 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   response = await post('/api/matches/demo/chat', { text: 'too many' }, token);
   assert.equal(response.status, 429);
   assert.equal(broadcasts.length, 5);
+  response = await post('/api/matches/demo/ask', { question: 'What is the score?' });
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).answer, /1 runs for 0 wickets/);
+  response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
+  assert.match((await response.json()).answer, /cannot answer/i);
 });

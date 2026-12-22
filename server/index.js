@@ -12,6 +12,7 @@ import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
 import { createChatRouter } from './chat.js';
+import { createAskRouter, requestCommentary } from './ai.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -41,6 +42,7 @@ async function history(matchId, since) {
 }
 const hub = new LiveHub({ readHistory: history, send });
 app.use('/api/matches', createChatRouter({ pool, secret: process.env.JWT_SECRET, hub }));
+app.use('/api/matches', createAskRouter({ pool }));
 function parseSequence(value) {
   const n = Number(value ?? 0);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
@@ -112,7 +114,9 @@ async function simulateBall() {
       await scoreCompletedOver(client, 'demo', innings, over, bucket);
     }
     await client.query('COMMIT');
-    hub.publish(ballJson(result.rows[0]));
+    const publishedBall = ballJson(result.rows[0]);
+    hub.publish(publishedBall);
+    requestCommentary(publishedBall, hub);
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('Simulator failed:', err.message);
