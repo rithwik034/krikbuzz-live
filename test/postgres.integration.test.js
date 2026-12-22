@@ -25,8 +25,9 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   const app = express(); app.use(express.json());
   app.use('/api/auth', createAuthRouter({ pool, secret }));
   app.use('/api/matches', createPredictionRouter({ pool, secret }));
-  const broadcasts = [];
+  const broadcasts = []; let moderationCalls = 0;
   app.use('/api/matches', createChatRouter({ pool, secret, hub: { broadcast: event => broadcasts.push(event) }, moderate: async text => {
+    moderationCalls++;
     if (text === 'unavailable') throw new Error('offline');
     return text !== 'blocked';
   } }));
@@ -62,7 +63,15 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   }
   response = await post('/api/matches/demo/chat', { text: 'too many' }, token);
   assert.equal(response.status, 429);
+  assert.equal(moderationCalls, 7);
   assert.equal(broadcasts.length, 5);
+  response = await fetch(base + '/api/matches/demo/chat');
+  assert.equal(response.status, 200);
+  const savedMessages = (await response.json()).messages;
+  assert.deepEqual(savedMessages.map(message => message.text), ['hello 0', 'hello 1', 'hello 2', 'hello 3', 'hello 4']);
+  assert.equal(savedMessages[0].user.name, 'Fan');
+  response = await fetch(base + '/api/matches/missing/chat');
+  assert.equal(response.status, 404);
   response = await post('/api/matches/demo/ask', { question: 'What is the score?' });
   assert.equal(response.status, 200);
   assert.match((await response.json()).answer, /1 runs for 0 wickets/);

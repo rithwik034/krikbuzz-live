@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 const userJson = row => ({ id: Number(row.id), email: row.email, name: row.name, role: row.role });
 const validEmail = email => typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const validPassword = password => typeof password === 'string' && password.length >= 8 && Buffer.byteLength(password, 'utf8') <= 72;
+const validSecret = secret => typeof secret === 'string' && secret.length >= 32 && !/^replace[-_ ]/i.test(secret);
 
 export function createAuthRouter({ pool, secret }) {
   const router = express.Router();
@@ -14,7 +15,7 @@ export function createAuthRouter({ pool, secret }) {
     return res.json({ token, user });
   };
   router.use((_req, res, next) => {
-    if (!secret || secret.length < 32) return res.status(503).json({ error: 'Authentication is not configured' });
+    if (!validSecret(secret)) return res.status(503).json({ error: 'Authentication is not configured' });
     next();
   });
   router.post('/signup', async (req, res, next) => {
@@ -52,7 +53,7 @@ export function createAuthRouter({ pool, secret }) {
 export function requireRole({ pool, secret, roles }) {
   return async (req, res, next) => {
     try {
-      if (!secret || secret.length < 32) return res.status(503).json({ error: 'Authentication is not configured' });
+      if (!validSecret(secret)) return res.status(503).json({ error: 'Authentication is not configured' });
       const match = /^Bearer (\S+)$/.exec(req.get('authorization') || '');
       if (!match) return res.status(401).json({ error: 'Authentication required' });
       let claims;

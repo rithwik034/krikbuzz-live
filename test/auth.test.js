@@ -20,12 +20,16 @@ test('signup and login hash passwords and enforce roles from stored users', { ti
   const secret = 'test-only-secret-that-is-at-least-32-characters';
   const app = express(); app.use(express.json());
   app.use('/api/auth', createAuthRouter({ pool, secret }));
+  app.use('/placeholder', createAuthRouter({ pool, secret: 'replace-with-a-long-random-secret' }));
   app.get('/admin', requireRole({ pool, secret, roles: ['admin'] }), (_req, res) => res.json({ ok: true }));
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  const rejectedPlaceholder = await post('/placeholder/login', { email: 'fan@example.com', password: 'password' });
+  assert.equal(rejectedPlaceholder.status, 503);
 
   let response = await post('/api/auth/signup', { email: 'Fan@Example.com', password: 'safe-password', name: 'Fan', role: 'admin' });
   assert.equal(response.status, 200);

@@ -24,6 +24,7 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   t.after(async () => {
     if (child && child.exitCode === null) { child.kill(); await once(child, 'exit').catch(() => {}); }
     if (userId) await pool.query('DELETE FROM predictions WHERE match_id=$1 AND user_id=$2', [matchId, userId]);
+    await pool.query('DELETE FROM chat_messages WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM ball_commentary WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM balls WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM matches WHERE id=$1', [matchId]);
@@ -55,6 +56,9 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const leaderboard = await (await fetch(`${base}/api/matches/${matchId}/leaderboard`)).json();
   assert.equal(leaderboard.leaderboard[0].points, 10);
   response = await post(`/api/matches/${matchId}/chat`, { text: 'Hello' }, session.token); assert.equal(response.status, 503);
+  await pool.query('INSERT INTO chat_messages(match_id,user_id,text) VALUES ($1,$2,$3)', [matchId, userId, 'Stored message']);
+  response = await fetch(`${base}/api/matches/${matchId}/chat`); assert.equal(response.status, 200);
+  assert.equal((await response.json()).messages[0].text, 'Stored message');
   const answer = await (await post(`/api/matches/${matchId}/ask`, { question: 'Who is the top scorer?' })).json();
   assert.match(answer.answer, /cannot answer/i);
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=${matchId}&since=3`);

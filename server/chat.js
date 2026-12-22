@@ -21,9 +21,21 @@ export async function moderateChat(text, { apiKey = process.env.GROQ_API_KEY, fe
 
 export function createChatRouter({ pool, secret, hub, moderate = moderateChat }) {
   const router = express.Router();
+  router.get('/:id/chat', async (req, res, next) => {
+    try {
+      const match = await pool.query('SELECT 1 FROM matches WHERE id=$1', [req.params.id]);
+      if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
+      const { rows } = await pool.query('SELECT c.id,c.text,c.created_at,u.id AS user_id,u.name FROM chat_messages c JOIN users u ON u.id=c.user_id WHERE c.match_id=$1 ORDER BY c.id DESC LIMIT 50', [req.params.id]);
+      return res.json({ messages: rows.reverse().map(row => ({ type: 'chat', matchId: req.params.id, id: Number(row.id), text: row.text, createdAt: row.created_at, user: { id: Number(row.user_id), name: row.name } })) });
+    } catch (error) { next(error); }
+  });
   router.post('/:id/chat', requireRole({ pool, secret, roles: ['fan', 'admin'] }), async (req, res, next) => {
     const text = req.body?.text;
     if (typeof text !== 'string' || !text.trim() || text.trim().length > 500) return res.status(400).json({ error: 'Message must contain 1–500 characters' });
+    try {
+      const count = await pool.query("SELECT COUNT(*)::int AS count FROM chat_messages WHERE match_id=$1 AND user_id=$2 AND created_at > now() - interval '10 seconds'", [req.params.id, req.user.id]);
+      if (count.rows[0].count >= 5) return res.status(429).json({ error: 'Too many messages; try again shortly' });
+    } catch (error) { return next(error); }
     let allowed;
     try { allowed = await moderate(text.trim()); } catch { return res.status(503).json({ error: 'Chat moderation is temporarily unavailable' }); }
     if (!allowed) return res.status(422).json({ error: 'Message did not pass moderation' });
