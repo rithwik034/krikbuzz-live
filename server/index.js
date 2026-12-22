@@ -12,7 +12,8 @@ import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
 import { createChatRouter } from './chat.js';
-import { createAskRouter, requestCommentary } from './ai.js';
+import { createAskRouter } from './ai.js';
+import { createCommentaryWorker } from './commentary-worker.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -41,6 +42,7 @@ async function history(matchId, since) {
   return rows.map(ballJson);
 }
 const hub = new LiveHub({ readHistory: history, send });
+const processCommentary = createCommentaryWorker({ pool, hub });
 app.use('/api/matches', createChatRouter({ pool, secret: process.env.JWT_SECRET, hub }));
 app.use('/api/matches', createAskRouter({ pool }));
 function parseSequence(value) {
@@ -72,6 +74,14 @@ app.get('/api/matches/:id/balls', async (req, res, next) => {
     if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
     res.json({ balls: await history(req.params.id, since) });
   } catch (err) { next(err); }
+});
+app.get('/api/matches/:id/commentary', async (req, res, next) => {
+  try {
+    const since = parseSequence(req.query.since);
+    if (since === null) return res.status(400).json({ error: 'since must be a non-negative integer' });
+    const { rows } = await pool.query('SELECT seq,text FROM ball_commentary WHERE match_id=$1 AND seq>$2 AND text IS NOT NULL ORDER BY seq', [req.params.id, since]);
+    res.json({ commentary: rows.map(row => ({ seq: Number(row.seq), text: row.text })) });
+  } catch (error) { next(error); }
 });
 app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), (_req, res) => {
   res.status(501).json({ error: 'Manual simulation is not implemented yet' });
@@ -108,6 +118,7 @@ async function simulateBall() {
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', ['demo'])).rows[0].seq;
     const ball = makeDelivery();
     const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', ['demo', nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
+    await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', ['demo', nextSeq]);
     if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));
       const over = (score.legalBalls + 1) / 6;
@@ -116,7 +127,7 @@ async function simulateBall() {
     await client.query('COMMIT');
     const publishedBall = ballJson(result.rows[0]);
     hub.publish(publishedBall);
-    requestCommentary(publishedBall, hub);
+    void processCommentary();
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('Simulator failed:', err.message);
@@ -131,4 +142,5 @@ app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ 
 server.listen(Number(process.env.PORT || 3000), () => console.log(`Krikbuzz server listening on port ${process.env.PORT || 3000}`));
 if (process.env.DISABLE_SIMULATOR !== '1') {
   setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);
+  setInterval(() => { void processCommentary(); }, 3000);
 }

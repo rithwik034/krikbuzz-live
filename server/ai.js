@@ -34,7 +34,7 @@ export function answerFromScore(intent, score) {
 
 export async function generateCommentary(ball, options) {
   const facts = { runs: ball.runs, wicket: ball.wicket, legal: ball.legal };
-  const result = await groqJson('Write one short cricket commentary line from the supplied delivery data only. Return JSON {"commentary":"..."}. Do not invent players, teams, outcomes, scores, over numbers, or match context.', JSON.stringify(facts), options);
+  const result = await groqJson('Write one short cricket commentary line, under 100 characters, from the supplied delivery data only. Return JSON {"commentary":"..."}. Do not include line breaks or digits. Do not mention a wicket or dismissal when wicket is false. Do not invent players, teams, scores, over numbers, circumstances, or match context.', JSON.stringify(facts), options);
   const line = typeof result.commentary === 'string' ? result.commentary.trim() : '';
   if (!line || line.length > 180 || /[\r\n]/.test(line)) throw new Error('INVALID_COMMENTARY');
   // Numerical claims are allowed only when they match this delivery's runs.
@@ -58,11 +58,4 @@ export function createAskRouter({ pool, classify = classifyQuestion }) {
     } catch (error) { next(error); }
   });
   return router;
-}
-
-// Best effort for now: errors do not delay the delivery. Durable retries and
-// provider quotas still need a deployment-ready solution.
-export function requestCommentary(ball, hub, generate = generateCommentary) {
-  void generate(ball).then(text => hub.broadcast({ type: 'commentary', matchId: ball.matchId, seq: ball.seq, text }))
-    .catch(() => {});
 }

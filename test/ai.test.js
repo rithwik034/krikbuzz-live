@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerFromScore, classifyQuestion, generateCommentary, requestCommentary } from '../server/ai.js';
+import { answerFromScore, classifyQuestion, generateCommentary } from '../server/ai.js';
 
 const reply = value => async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(value) } }] }) });
 test('questions produce only server-calculated stats or an explicit refusal', async () => {
@@ -15,14 +15,4 @@ test('commentary rejects unrelated numbers and invented wickets', async () => {
   assert.equal(await generateCommentary(ball, { apiKey: 'test', fetchFn: reply({ commentary: 'Four runs!' }) }), 'Four runs!');
   await assert.rejects(generateCommentary(ball, { apiKey: 'test', fetchFn: reply({ commentary: 'The score is 99!' }) }), /INVALID_COMMENTARY/);
   await assert.rejects(generateCommentary(ball, { apiKey: 'test', fetchFn: reply({ commentary: 'A wicket falls!' }) }), /INVALID_COMMENTARY/);
-});
-test('slow commentary generation does not block publishing the ball', async () => {
-  let finish;
-  const events = [];
-  requestCommentary({ matchId: 'demo', seq: 1 }, { broadcast: event => events.push(event) }, () => new Promise(resolve => { finish = resolve; }));
-  assert.deepEqual(events, []);
-  finish('One run.');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(events[0].type, 'commentary');
-  assert.equal(events[0].seq, 1);
 });

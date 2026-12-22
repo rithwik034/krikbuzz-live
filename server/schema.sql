@@ -26,6 +26,21 @@ CREATE TABLE IF NOT EXISTS balls (
   PRIMARY KEY (match_id, seq)
 );
 
+CREATE TABLE IF NOT EXISTS commentary_templates (
+  template_key TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS ball_commentary (
+  match_id TEXT NOT NULL,
+  seq BIGINT NOT NULL,
+  text TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (match_id, seq),
+  FOREIGN KEY (match_id, seq) REFERENCES balls(match_id, seq)
+);
+
 CREATE TABLE IF NOT EXISTS predictions (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   match_id TEXT NOT NULL REFERENCES matches(id),
@@ -48,3 +63,6 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 INSERT INTO matches (id, home_team, away_team) VALUES ('demo', 'Mumbai Meteors', 'Bengaluru Blazers')
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO ball_commentary(match_id,seq)
+SELECT match_id,seq FROM balls ON CONFLICT (match_id,seq) DO NOTHING;

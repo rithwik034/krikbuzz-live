@@ -31,7 +31,13 @@ function App() {
         if (history.balls.length) latest.current = history.balls.at(-1).seq;
         setError('');
         socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?matchId=demo&since=${latest.current}`);
-        socket.onopen = () => setConnection('Live');
+        socket.onopen = () => {
+          setConnection('Live');
+          fetch(`/api/matches/demo/commentary?since=${Math.max(0, latest.current - 50)}`)
+            .then(response => { if (!response.ok) throw new Error('Commentary unavailable'); return response.json(); })
+            .then(data => { if (!stopped) setCommentary(previous => ({ ...previous, ...Object.fromEntries(data.commentary.map(item => [item.seq, item.text])) })); })
+            .catch(() => {});
+        };
         socket.onmessage = event => {
           const ball = JSON.parse(event.data);
           if (ball.type === 'commentary') { setCommentary(previous => ({ ...previous, [ball.seq]: ball.text })); return; }
