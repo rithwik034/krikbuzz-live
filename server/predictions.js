@@ -1,6 +1,13 @@
 import express from 'express';
 import { requireRole } from './auth.js';
-import { summarizeBalls } from './cricket.js';
+import { summarizeBalls, predictionPoints } from './cricket.js';
+
+export async function scoreCompletedOver(client, matchId, innings, over, bucket) {
+  const predictions = await client.query('SELECT id,bucket FROM predictions WHERE match_id=$1 AND innings=$2 AND over_number=$3 AND points IS NULL FOR UPDATE', [matchId, innings, over]);
+  for (const prediction of predictions.rows) {
+    await client.query('UPDATE predictions SET points=$1 WHERE id=$2', [predictionPoints(prediction.bucket, bucket), prediction.id]);
+  }
+}
 
 export function createPredictionRouter({ pool, secret }) {
   const router = express.Router();

@@ -7,14 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
-import { makeDelivery, summarizeBalls, runBucket, predictionPoints, runsInCurrentOver } from './cricket.js';
+import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
-import { createPredictionRouter } from './predictions.js';
+import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
 
 const { Pool } = pg;
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; see .env.example');
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
+  throw new Error('Set DATABASE_URL or the PostgreSQL connection fields; see .env.example');
+}
+const pool = new Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
@@ -105,8 +107,7 @@ async function simulateBall() {
     if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));
       const over = (score.legalBalls + 1) / 6;
-      const predictions = await client.query('SELECT id,bucket FROM predictions WHERE match_id=$1 AND innings=$2 AND over_number=$3 AND points IS NULL FOR UPDATE', ['demo', innings, over]);
-      for (const prediction of predictions.rows) await client.query('UPDATE predictions SET points=$1 WHERE id=$2', [predictionPoints(prediction.bucket, bucket), prediction.id]);
+      await scoreCompletedOver(client, 'demo', innings, over, bucket);
     }
     await client.query('COMMIT');
     hub.publish(ballJson(result.rows[0]));
