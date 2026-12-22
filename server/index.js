@@ -28,7 +28,7 @@ app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }))
 app.use('/api/matches', createPredictionRouter({ pool, secret: process.env.JWT_SECRET }));
 const server = createServer(app);
 const sockets = new WebSocketServer({ noServer: true });
-let simulatorBusy = false;
+const simulating = new Set();
 
 function ballJson(row) {
   return { type: 'ball', matchId: row.match_id, seq: Number(row.seq), innings: row.innings,
@@ -83,8 +83,15 @@ app.get('/api/matches/:id/commentary', async (req, res, next) => {
     res.json({ commentary: rows.map(row => ({ seq: Number(row.seq), text: row.text })) });
   } catch (error) { next(error); }
 });
-app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), (_req, res) => {
-  res.status(501).json({ error: 'Manual simulation is not implemented yet' });
+app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), async (req, res, next) => {
+  try {
+    const ball = await simulateBall(req.params.id);
+    if (!ball) return res.status(409).json({ error: 'A delivery is already being generated' });
+    return res.status(201).json({ ball });
+  } catch (error) {
+    if (error.code === 'MATCH_NOT_FOUND') return res.status(404).json({ error: 'Match not found' });
+    next(error);
+  }
 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -100,38 +107,40 @@ sockets.on('connection', async (ws, url) => {
   } catch (err) { console.error('WebSocket replay failed:', err.message); ws.close(1011, 'Replay unavailable'); }
 });
 
-async function simulateBall() {
-  if (simulatorBusy) return;
-  simulatorBusy = true;
+async function simulateBall(matchId = 'demo') {
+  if (simulating.has(matchId)) return null;
+  simulating.add(matchId);
   let client;
   try {
     client = await pool.connect();
     await client.query('BEGIN');
-    const match = (await client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', ['demo'])).rows[0];
-    const all = (await client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', ['demo', match.innings])).rows;
+    const match = (await client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [matchId])).rows[0];
+    if (!match) throw Object.assign(new Error('Match not found'), { code: 'MATCH_NOT_FOUND' });
+    const all = (await client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings])).rows;
     const score = summarizeBalls(all);
     let innings = match.innings;
     if (score.legalBalls >= 120 || score.wickets >= 10) {
       innings += 1;
-      await client.query('UPDATE matches SET innings=$1 WHERE id=$2', [innings, 'demo']);
+      await client.query('UPDATE matches SET innings=$1 WHERE id=$2', [innings, matchId]);
     }
-    const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', ['demo'])).rows[0].seq;
+    const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
     const ball = makeDelivery();
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', ['demo', nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
-    await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', ['demo', nextSeq]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
+    await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));
       const over = (score.legalBalls + 1) / 6;
-      await scoreCompletedOver(client, 'demo', innings, over, bucket);
+      await scoreCompletedOver(client, matchId, innings, over, bucket);
     }
     await client.query('COMMIT');
     const publishedBall = ballJson(result.rows[0]);
     hub.publish(publishedBall);
     void processCommentary();
+    return publishedBall;
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
-    console.error('Simulator failed:', err.message);
-  } finally { client?.release(); simulatorBusy = false; }
+    throw err;
+  } finally { client?.release(); simulating.delete(matchId); }
 }
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not implemented' }));
 if (existsSync(join(root, 'dist/index.html'))) {

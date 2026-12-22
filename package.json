@@ -9,6 +9,7 @@
     "dev:client": "vite --configLoader runner --host 127.0.0.1",
     "build": "vite build --configLoader runner",
     "start": "node server/index.js",
+    "create:admin": "node scripts/create-admin.js",
     "test": "node --test",
     "test:postgres": "node --test test/real-postgres.integration.test.js"
   },
