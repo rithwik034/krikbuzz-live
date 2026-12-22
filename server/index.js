@@ -9,6 +9,7 @@ import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
 import { makeDelivery, summarizeBalls } from './cricket.js';
 import { LiveHub } from './live-hub.js';
+import { createAuthRouter, requireRole } from './auth.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; see .env.example');
@@ -17,6 +18,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
 app.use(express.json({ limit: '16kb' }));
+app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));
 const server = createServer(app);
 const sockets = new WebSocketServer({ noServer: true });
 let simulatorBusy = false;
@@ -62,6 +64,9 @@ app.get('/api/matches/:id/balls', async (req, res, next) => {
     if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
     res.json({ balls: await history(req.params.id, since) });
   } catch (err) { next(err); }
+});
+app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), (_req, res) => {
+  res.status(501).json({ error: 'Manual simulation is not implemented yet' });
 });
 
 server.on('upgrade', (req, socket, head) => {
