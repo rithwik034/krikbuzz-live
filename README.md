@@ -11,9 +11,9 @@ Work in progress for the India AI Open Full Stack Developer build. This initial 
 
 ## Feature status
 
-- Implemented, pending full database integration testing: health endpoint, demo simulator, sequenced ball history, live WebSocket feed with replay, basic responsive scorecard.
+- Implemented, pending full database integration testing: health endpoint, demo simulator, sequenced ball history, live WebSocket feed with replay, basic responsive scorecard. Replay is covered by unit tests, and a local test sends 20 events to 50 actual WebSocket clients. This does not establish live-host performance or database correctness.
 - Not implemented yet: sign up/login, roles, predictions, leaderboard, chat, moderation, AI commentary and questions, production deployment, full contract tests, and 50-client load test. Test logins do not exist yet.
 
 ## AI usage log
 
-The project was initially planned and scaffolded with OpenAI Codex. The participant should review each change, record additional AI usage as work progresses, and understand the code before submitting.
+OpenAI Codex assisted with the initial planning and scaffolding, the live replay hub, and the automated tests. The participant should review each change, record additional AI usage as work progresses, and understand the code before submitting.

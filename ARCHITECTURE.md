@@ -6,4 +6,4 @@ The browser reads match history over HTTP and receives new deliveries over a Web
 React browser <---- HTTP + WebSocket ----> Express + simulator <----> PostgreSQL
 ```
 
-The current design assumes one server process. Multiple processes require shared event distribution and coordinated simulator ownership. Authentication, predictions, chat and AI have not yet been implemented. The live deployment, load capacity, and reconnect behaviour have not yet been verified end-to-end.
+The current design assumes one server process. Multiple processes require shared event distribution and coordinated simulator ownership. The replay hub is tested for events arriving during a history query, deduplication, and fan isolation. A local test uses 50 actual WebSocket clients with an in-memory history source; it does not prove the database, deployed link, or real-world latency. Authentication, predictions, chat and AI have not yet been implemented.

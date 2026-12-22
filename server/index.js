@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
 import { makeDelivery, summarizeBalls } from './cricket.js';
+import { LiveHub } from './live-hub.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; see .env.example');
@@ -18,7 +19,6 @@ const app = express();
 app.use(express.json({ limit: '16kb' }));
 const server = createServer(app);
 const sockets = new WebSocketServer({ noServer: true });
-const clients = new Set();
 let simulatorBusy = false;
 
 function ballJson(row) {
@@ -28,17 +28,11 @@ function ballJson(row) {
 function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
 }
-function publish(ball) {
-  for (const client of clients) {
-    if (client.matchId !== ball.matchId) continue;
-    if (client.replaying) client.pending.push(ball);
-    else if (ball.seq > client.lastSeq) { send(client.ws, ball); client.lastSeq = ball.seq; }
-  }
-}
 async function history(matchId, since) {
   const { rows } = await pool.query('SELECT * FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq ASC', [matchId, since]);
   return rows.map(ballJson);
 }
+const hub = new LiveHub({ readHistory: history, send });
 function parseSequence(value) {
   const n = Number(value ?? 0);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
@@ -49,9 +43,13 @@ app.get('/api/matches', async (_req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM matches ORDER BY created_at');
     const matches = await Promise.all(rows.map(async row => {
-      const balls = (await history(row.id, 0)).filter(ball => ball.innings === row.innings);
+      const { rows: currentBalls } = await pool.query(
+        'SELECT runs, wicket, legal FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq',
+        [row.id, row.innings],
+      );
+      const { rows: latest } = await pool.query('SELECT COALESCE(MAX(seq),0) AS seq FROM balls WHERE match_id=$1', [row.id]);
       return { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team, innings: row.innings,
-        score: summarizeBalls(balls), lastSeq: balls.at(-1)?.seq ?? 0 };
+        score: summarizeBalls(currentBalls), lastSeq: Number(latest[0].seq) };
     }));
     res.json({ matches });
   } catch (err) { next(err); }
@@ -74,18 +72,8 @@ server.on('upgrade', (req, socket, head) => {
   sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws, url));
 });
 sockets.on('connection', async (ws, url) => {
-  const client = { ws, matchId: url.searchParams.get('matchId'), lastSeq: parseSequence(url.searchParams.get('since')), replaying: true, pending: [] };
-  clients.add(client);
-  ws.on('close', () => clients.delete(client));
-  ws.on('error', () => clients.delete(client));
   try {
-    const replay = await history(client.matchId, client.lastSeq);
-    // Subscribe before querying; then merge and deduplicate messages produced during replay.
-    for (const ball of [...replay, ...client.pending].sort((a, b) => a.seq - b.seq)) {
-      if (ball.seq > client.lastSeq) { send(ws, ball); client.lastSeq = ball.seq; }
-    }
-    client.pending = [];
-    client.replaying = false;
+    await hub.subscribe(ws, url.searchParams.get('matchId'), parseSequence(url.searchParams.get('since')));
   } catch (err) { console.error('WebSocket replay failed:', err.message); ws.close(1011, 'Replay unavailable'); }
 });
 
@@ -108,7 +96,7 @@ async function simulateBall() {
     const ball = makeDelivery();
     const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', ['demo', nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
     await client.query('COMMIT');
-    publish(ballJson(result.rows[0]));
+    hub.publish(ballJson(result.rows[0]));
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('Simulator failed:', err.message);
