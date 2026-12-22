@@ -129,4 +129,6 @@ if (existsSync(join(root, 'dist/index.html'))) {
 }
 app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'Server error' }); });
 server.listen(Number(process.env.PORT || 3000), () => console.log(`Krikbuzz server listening on port ${process.env.PORT || 3000}`));
-setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);
+if (process.env.DISABLE_SIMULATOR !== '1') {
+  setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);
+}
