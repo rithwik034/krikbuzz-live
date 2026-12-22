@@ -1,0 +1,50 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+  id TEXT PRIMARY KEY,
+  home_team TEXT NOT NULL,
+  away_team TEXT NOT NULL,
+  innings INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS balls (
+  match_id TEXT NOT NULL REFERENCES matches(id),
+  seq BIGINT NOT NULL,
+  innings INTEGER NOT NULL,
+  runs INTEGER NOT NULL CHECK (runs >= 0),
+  wicket BOOLEAN NOT NULL,
+  legal BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (match_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS predictions (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id),
+  user_id BIGINT NOT NULL REFERENCES users(id),
+  innings INTEGER NOT NULL,
+  over_number INTEGER NOT NULL,
+  bucket TEXT NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
+  points INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (match_id, user_id, innings, over_number)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id),
+  user_id BIGINT NOT NULL REFERENCES users(id),
+  text TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO matches (id, home_team, away_team) VALUES ('demo', 'Mumbai Meteors', 'Bengaluru Blazers')
+ON CONFLICT (id) DO NOTHING;
