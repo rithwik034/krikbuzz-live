@@ -14,8 +14,9 @@ Work in progress for the India AI Open Full Stack Developer build. This initial 
 - Implemented, pending full database integration testing: health endpoint, demo simulator, sequenced ball history, live WebSocket feed with replay, basic responsive scorecard. Replay is covered by unit tests, and a local test sends 20 events to 50 actual WebSocket clients. This does not establish live-host performance or database correctness.
 - Signup, login, prediction locking, scoring, and the leaderboard have an isolated SQL integration test using PGlite (an in-memory PostgreSQL build). Local PostgreSQL was also checked with signup, login, fan-role enforcement, match persistence and one real WebSocket delivery. Concurrent prediction transactions and the deployed app still need testing. No admin bootstrap or test logins exist yet.
 - Prediction submission and leaderboard endpoints are not yet connected to the UI. Overs are one-based; the brief's "next one" scoring is interpreted as either adjacent bucket and should be confirmed with the organisers.
-- Not implemented yet: manual simulation, live leaderboard UI, chat, moderation, AI commentary and questions, production deployment, full contract tests, and a 50-client load test against the live deployment.
+- The chat endpoint stores and broadcasts moderated messages and applies a five-per-ten-second limit. It requires a Groq API key; when moderation is unavailable, it rejects messages rather than accepting unmoderated content. Chat still needs UI and real-provider testing.
+- Not implemented yet: manual simulation, live leaderboard UI, chat UI, AI commentary and questions, production deployment, full contract tests, and a 50-client load test against the live deployment.
 
 ## AI usage log
 
-OpenAI Codex assisted with planning, scaffolding, the live replay hub, authentication, prediction endpoints and SQL integration tests. The participant should review each change, record additional AI usage as work progresses, and understand the code before submitting.
+OpenAI Codex assisted with planning, scaffolding, the live replay hub, authentication, prediction endpoints, chat moderation and SQL integration tests. The participant should review each change, record additional AI usage as work progresses, and understand the code before submitting.

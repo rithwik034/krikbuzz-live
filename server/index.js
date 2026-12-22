@@ -11,6 +11,7 @@ import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver } from './cr
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
+import { createChatRouter } from './chat.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -39,6 +40,7 @@ async function history(matchId, since) {
   return rows.map(ballJson);
 }
 const hub = new LiveHub({ readHistory: history, send });
+app.use('/api/matches', createChatRouter({ pool, secret: process.env.JWT_SECRET, hub }));
 function parseSequence(value) {
   const n = Number(value ?? 0);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;

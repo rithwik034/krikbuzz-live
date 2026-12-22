@@ -58,3 +58,17 @@ test('closing a connection while replay is loading prevents later sends', async 
   assert.deepEqual(client.received, []);
   assert.equal(hub.clients.size, 0);
 });
+
+test('chat messages are isolated by match and buffered during replay', async () => {
+  let resolveHistory;
+  const hub = new LiveHub({ readHistory: () => new Promise(resolve => { resolveHistory = resolve; }), send: (client, value) => client.received.push(value) });
+  const fan = socket();
+  const connected = hub.subscribe(fan, 'demo', 0);
+  hub.broadcast({ type: 'chat', matchId: 'other', text: 'elsewhere' });
+  hub.broadcast({ type: 'chat', matchId: 'demo', text: 'hello' });
+  assert.deepEqual(fan.received, []);
+  resolveHistory([ball(1)]);
+  await connected;
+  assert.deepEqual(fan.received.map(event => event.type), ['ball', 'chat']);
+  assert.equal(fan.received[1].text, 'hello');
+});

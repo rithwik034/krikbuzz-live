@@ -8,7 +8,7 @@ export class LiveHub {
   }
 
   async subscribe(socket, matchId, lastSeq) {
-    const client = { socket, matchId, lastSeq, replaying: true, pending: [], closed: false };
+    const client = { socket, matchId, lastSeq, replaying: true, pending: [], pendingEvents: [], closed: false };
     this.clients.add(client);
     const remove = () => { client.closed = true; this.clients.delete(client); };
     socket.once('close', remove);
@@ -24,6 +24,8 @@ export class LiveHub {
       }
       client.pending = [];
       client.replaying = false;
+      for (const event of client.pendingEvents) this.send(socket, event);
+      client.pendingEvents = [];
     } catch (error) {
       remove();
       throw error;
@@ -38,6 +40,14 @@ export class LiveHub {
         this.send(client.socket, ball);
         client.lastSeq = ball.seq;
       }
+    }
+  }
+
+  broadcast(event) {
+    for (const client of this.clients) {
+      if (client.closed || client.matchId !== event.matchId) continue;
+      if (client.replaying) client.pendingEvents.push(event);
+      else this.send(client.socket, event);
     }
   }
 }

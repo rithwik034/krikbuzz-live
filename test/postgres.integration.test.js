@@ -6,6 +6,7 @@ import express from 'express';
 import { PGlite } from '@electric-sql/pglite';
 import { createAuthRouter } from '../server/auth.js';
 import { createPredictionRouter, scoreCompletedOver } from '../server/predictions.js';
+import { createChatRouter } from '../server/chat.js';
 
 test('Postgres schema, account, prediction locking and leaderboard work together', { timeout: 30000 }, async t => {
   const db = new PGlite();
@@ -23,6 +24,11 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   const app = express(); app.use(express.json());
   app.use('/api/auth', createAuthRouter({ pool, secret }));
   app.use('/api/matches', createPredictionRouter({ pool, secret }));
+  const broadcasts = [];
+  app.use('/api/matches', createChatRouter({ pool, secret, hub: { broadcast: event => broadcasts.push(event) }, moderate: async text => {
+    if (text === 'unavailable') throw new Error('offline');
+    return text !== 'blocked';
+  } }));
   app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'database error' }); });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -44,4 +50,15 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   response = await fetch(base + '/api/matches/demo/leaderboard');
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).leaderboard.map(row => ({ name: row.name, points: row.points })), [{ name: 'Fan', points: 10 }]);
+  response = await post('/api/matches/demo/chat', { text: 'blocked' }, token);
+  assert.equal(response.status, 422);
+  response = await post('/api/matches/demo/chat', { text: 'unavailable' }, token);
+  assert.equal(response.status, 503);
+  for (let i = 0; i < 5; i++) {
+    response = await post('/api/matches/demo/chat', { text: `hello ${i}` }, token);
+    assert.equal(response.status, 201);
+  }
+  response = await post('/api/matches/demo/chat', { text: 'too many' }, token);
+  assert.equal(response.status, 429);
+  assert.equal(broadcasts.length, 5);
 });
