@@ -7,6 +7,7 @@ import { createCommentaryWorker } from '../server/commentary-worker.js';
 test('commentary is persisted for each ball and identical facts reuse one AI response', { timeout: 30000 }, async t => {
   const db = new PGlite(); await db.waitReady; t.after(() => db.close());
   await db.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'));
+  await db.query('INSERT INTO commentary_templates(template_key,text) VALUES ($1,$2)', ['4:0:1', 'Four runs to the leg side']);
   for (const seq of [1, 2]) {
     await db.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,1,4,false,true)', ['demo', seq]);
     await db.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', ['demo', seq]);

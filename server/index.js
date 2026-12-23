@@ -12,7 +12,7 @@ import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
 import { createChatRouter } from './chat.js';
-import { createAskRouter } from './ai.js';
+import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 
@@ -81,8 +81,8 @@ app.get('/api/matches/:id/commentary', async (req, res, next) => {
   try {
     const since = parseSequence(req.query.since);
     if (since === null) return res.status(400).json({ error: 'since must be a non-negative integer' });
-    const { rows } = await pool.query('SELECT seq,text FROM ball_commentary WHERE match_id=$1 AND seq>$2 AND text IS NOT NULL ORDER BY seq', [req.params.id, since]);
-    res.json({ commentary: rows.map(row => ({ seq: Number(row.seq), text: row.text })) });
+    const { rows } = await pool.query('SELECT c.seq,c.text,b.runs,b.wicket,b.legal FROM ball_commentary c JOIN balls b ON b.match_id=c.match_id AND b.seq=c.seq WHERE c.match_id=$1 AND c.seq>$2 AND c.text IS NOT NULL ORDER BY c.seq', [req.params.id, since]);
+    res.json({ commentary: rows.filter(row => isGroundedCommentary(row, row.text)).map(row => ({ seq: Number(row.seq), text: row.text })) });
   } catch (error) { next(error); }
 });
 app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), async (req, res, next) => {

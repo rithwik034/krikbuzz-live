@@ -50,6 +50,9 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '6-10' }, session.token); assert.equal(response.status, 201);
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '0-5' }, session.token); assert.equal(response.status, 409);
   for (let seq = 1; seq <= 6; seq++) await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,1,1,false,true)', [matchId, seq]);
+  await pool.query('INSERT INTO ball_commentary(match_id,seq,text) VALUES ($1,1,$2),($1,2,$3)', [matchId, 'One run to the leg side', 'One run!']);
+  response = await fetch(`${base}/api/matches/${matchId}/commentary`);
+  assert.deepEqual((await response.json()).commentary, [{ seq: 2, text: 'One run!' }]);
   await scoreCompletedOver(pool, matchId, 1, 1, '6-10');
   const simultaneous = await Promise.all([post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 2, bucket: '0-5' }, session.token), post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 2, bucket: '0-5' }, session.token)]);
   assert.deepEqual(simultaneous.map(item => item.status).sort(), [201, 409]);

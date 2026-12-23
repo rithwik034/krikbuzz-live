@@ -10,6 +10,24 @@ test('questions produce only server-calculated stats or an explicit refusal', as
   assert.match(answerFromScore('unsupported', score), /cannot answer/i);
   assert.equal(await classifyQuestion('Who is the top scorer?', { apiKey: 'test', fetchFn: reply({ intent: 'fabricated' }) }), 'top_scorer');
 });
+test('named-player questions cannot be reclassified as a team statistic', async () => {
+  for (const question of ['How many runs did Aarav score?', 'How many runs did Mumbai score?', 'What is Aarav’s score?', 'How many wickets did Kabir take?']) {
+    assert.equal(await classifyQuestion(question, { apiKey: 'test', fetchFn: reply({ intent: 'runs' }) }), 'unsupported', question);
+  }
+  for (const [question, intent] of [['What is the score?', 'score'], ['How many runs have been scored?', 'runs'], ['How many wickets have fallen?', 'wickets'], ['How many overs have been bowled?', 'overs'], ['What is the run rate?', 'run_rate']]) {
+    assert.equal(await classifyQuestion(question, { apiKey: 'test', fetchFn: reply({ intent }) }), intent, question);
+  }
+  assert.equal(await classifyQuestion('How many runs have been scored?', { apiKey: 'test', fetchFn: reply({ intent: 'wickets' }) }), 'unsupported');
+});
+test('recognizes current top scorer questions without answering other matches or named players', async () => {
+  const options = { apiKey: 'test', fetchFn: reply({ intent: 'top_scorer' }) };
+  for (const question of ['what is the highest score of a batsmen', 'Who is the top scorer?', 'Which batter scored the most runs in this innings?', 'Who has the most runs?', 'What is the highest score by a batter?']) {
+    assert.equal(await classifyQuestion(question, options), 'top_scorer', question);
+  }
+  for (const question of ['Who was the top scorer in the last match?', 'Who is the top scorer of all time?', 'What is Aarav’s highest score?', 'What is the highest score of a batsman in the previous innings?', 'Who is the top scorer for Mumbai?', 'How many runs did batter Aarav score?']) {
+    assert.equal(await classifyQuestion(question, options), 'unsupported', question);
+  }
+});
 test('commentary rejects unrelated numbers and invented wickets', async () => {
   const ball = { runs: 4, wicket: false, legal: true };
   assert.equal(await generateCommentary(ball, { apiKey: 'test', fetchFn: reply({ commentary: 'Four runs!' }) }), 'Four runs!');
