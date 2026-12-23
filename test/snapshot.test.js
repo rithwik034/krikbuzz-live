@@ -22,6 +22,8 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     assert.equal(body.balls[0].seq, 11);
     assert.equal(body.balls.at(-1).seq, 60);
     assert.equal(body.match.lastSeq, 60);
+    assert.equal(body.scorecard.lastSeq, 60);
+    assert.equal(body.scorecard.incomplete, true);
     assert.deepEqual(body.match.score, { runs: 60, wickets: 1, legalBalls: 59, overs: '9.5', runRate: 6.1 });
     const next = { seq: 61, innings: 1, runs: 4, wicket: false, legal: true };
     const updated = applyBall(body.match, next);

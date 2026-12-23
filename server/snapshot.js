@@ -1,4 +1,5 @@
 import express from 'express';
+import { applyScorecard, emptyScorecard } from '../client/scorecard.js';
 
 // One statement gives the scoreboard, the replay cursor and recent balls a
 // consistent database snapshot, even if the simulator commits concurrently.
@@ -6,7 +7,7 @@ export function createSnapshotRouter({ pool }) {
   const router = express.Router();
   router.get('/:id/scorecard', async (req, res, next) => {
     try {
-      const { rows } = await pool.query(`SELECT b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
+      const { rows } = await pool.query(`SELECT m.innings,b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
         FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.innings=m.innings
         WHERE m.id=$1 ORDER BY b.seq`, [req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'Match not found' });
@@ -16,15 +17,15 @@ export function createSnapshotRouter({ pool }) {
         if (b.runs == null) continue;
         if (!b.batter_name || b.batter_runs == null || !b.bowler_name) incomplete = true;
         if (b.batter_name && b.batter_runs != null) {
-          const p = batters.get(b.batter_name) || { name:b.batter_name,runs:0,balls:0,fours:0,sixes:0 };
-          p.runs += b.batter_runs; if (b.legal) p.balls++; if (b.batter_runs === 4) p.fours++; if (b.batter_runs === 6) p.sixes++; batters.set(p.name,p);
+          const p = batters.get(b.batter_name) || { name:b.batter_name,runs:0,balls:0,fours:0,sixes:0,out:false };
+          p.runs += b.batter_runs; if (b.legal) p.balls++; if (b.batter_runs === 4) p.fours++; if (b.batter_runs === 6) p.sixes++; if (b.wicket) p.out = true; batters.set(p.name,p);
         }
         if (b.bowler_name) {
           const p = bowlers.get(b.bowler_name) || { name:b.bowler_name,runs:0,balls:0,wickets:0 };
           p.runs += b.runs; if (b.legal) p.balls++; if (b.wicket) p.wickets++; bowlers.set(p.name,p);
         }
       }
-      res.json({ batters:[...batters.values()], bowlers:[...bowlers.values()], incomplete });
+      res.json({ innings:rows[0].innings, batters:[...batters.values()], bowlers:[...bowlers.values()], incomplete });
     } catch (error) { next(error); }
   });
   router.get('/:id/snapshot', async (req, res, next) => {
@@ -40,11 +41,15 @@ export function createSnapshotRouter({ pool }) {
         recent AS (SELECT b.* FROM balls b JOIN target m ON b.match_id=m.id ORDER BY b.seq DESC LIMIT 50)
         SELECT m.id,m.home_team,m.away_team,m.innings,score.runs,score.wickets,score.legal_balls,
           COALESCE((SELECT MAX(seq) FROM balls WHERE match_id=m.id),0) AS last_seq,
-          COALESCE((SELECT json_agg(row_to_json(recent) ORDER BY recent.seq) FROM recent),'[]'::json) AS recent_balls
+          COALESCE((SELECT json_agg(row_to_json(recent) ORDER BY recent.seq) FROM recent),'[]'::json) AS recent_balls,
+          COALESCE((SELECT json_agg(row_to_json(b) ORDER BY b.seq) FROM balls b WHERE b.match_id=m.id AND b.innings=m.innings),'[]'::json) AS innings_balls
         FROM target m CROSS JOIN score`, [req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'Match not found' });
       const row = rows[0], legalBalls = Number(row.legal_balls), runs = Number(row.runs);
-      return res.json({ match: { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team,
+      const currentBalls = row.innings_balls.map(ball => ({ seq:Number(ball.seq), innings:ball.innings, runs:ball.runs, wicket:ball.wicket, legal:ball.legal, batter:ball.batter_name, batterRuns:ball.batter_runs, bowler:ball.bowler_name }));
+      const scorecard = currentBalls.reduce(applyScorecard, emptyScorecard(row.innings));
+      scorecard.lastSeq = Number(row.last_seq);
+      return res.json({ scorecard, match: { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team,
         innings: row.innings, lastSeq: Number(row.last_seq), score: { runs, wickets: Number(row.wickets), legalBalls,
           overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
           runRate: legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0 } },
