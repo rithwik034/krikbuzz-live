@@ -34,7 +34,7 @@ const simulating = new Set();
 
 function ballJson(row) {
   return { type: 'ball', matchId: row.match_id, seq: Number(row.seq), innings: row.innings,
-    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, createdAt: row.created_at };
+    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, bowler: row.bowler_name, createdAt: row.created_at };
 }
 function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -129,11 +129,14 @@ async function simulateBall(matchId = 'demo') {
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
     const ball = makeDelivery();
     const battingTeam = innings % 2 === 1 ? match.home_team : match.away_team;
-    const batter = `${battingTeam} Batter ${batting.striker}`;
+    const names = ['Aarav Shah','Rohan Mehta','Dev Kapoor','Karan Rao','Ishan Malhotra','Arjun Sen','Vikram Nair','Kabir Joshi','Neil Desai','Samir Bhat','Aditya Roy'];
+    const batter = `${battingTeam} · ${names[batting.striker - 1]}`;
     const legalBallsBefore = innings === match.innings ? score.legalBalls : 0;
+    const bowlingTeam = innings % 2 === 1 ? match.away_team : match.home_team;
+    const bowler = `${bowlingTeam} · ${names[6 + Math.floor(legalBallsBefore / 6) % 5]}`;
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));

@@ -11,7 +11,7 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     await db.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'));
     await db.query(`INSERT INTO balls (match_id,seq,innings,runs,wicket,legal)
       SELECT 'demo', n, 1, 1, n=15, n<>20 FROM generate_series(1,60) n`);
-    const handler = createSnapshotRouter({ pool: db }).stack[0].route.stack[0].handle;
+    const handler = createSnapshotRouter({ pool: db }).stack.find(layer => layer.route.path === '/:id/snapshot').route.stack[0].handle;
     const getSnapshot = async id => {
       let status = 200, body;
       await handler({ params: { id } }, { status(value) { status = value; return this; }, json(value) { body = value; return this; } }, error => { throw error; });
@@ -30,5 +30,15 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     assert.deepEqual(applyBall(updated, { ...next, seq: 62, innings: 2 }).score,
       { runs: 4, wickets: 0, legalBalls: 1, overs: '0.1', runRate: 24 });
     assert.equal((await getSnapshot('missing')).status, 404);
+    const scorecardHandler = createSnapshotRouter({ pool: db }).stack.find(layer => layer.route.path === '/:id/scorecard').route.stack[0].handle;
+    let card;
+    const response = { json(value) { card = value; }, status() { return this; } };
+    await scorecardHandler({ params: { id: 'demo' } }, response, error => { throw error; });
+    assert.equal(card.incomplete, true);
+    await db.query("UPDATE balls SET batter_name='Test batter', batter_runs=runs, bowler_name='Test bowler' WHERE match_id='demo'");
+    await scorecardHandler({ params: { id: 'demo' } }, response, error => { throw error; });
+    assert.equal(card.incomplete, false);
+    assert.equal(card.batters[0].runs, 60);
+    assert.equal(card.bowlers[0].wickets, 1);
   } finally { await db.close(); }
 });

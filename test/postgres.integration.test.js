@@ -77,7 +77,7 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   assert.match((await response.json()).answer, /1 runs for 0 wickets/);
   response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
   assert.match((await response.json()).answer, /cannot determine/i);
-  await query('UPDATE balls SET batter_name=$1,batter_runs=$2 WHERE match_id=$3 AND seq=$4', ['Test Batter 1', 1, 'demo', 1]);
+  await query('UPDATE balls SET batter_name=$1,batter_runs=$2,bowler_name=$3 WHERE match_id=$4 AND seq=$5', ['Test Batter 1', 1, 'Test Bowler', 'demo', 1]);
   response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
   assert.match((await response.json()).answer, /Test Batter 1 with 1 runs/);
 });

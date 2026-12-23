@@ -58,7 +58,7 @@ export function createAskRouter({ pool, classify = classifyQuestion }) {
     try {
       const match = await pool.query('SELECT innings FROM matches WHERE id=$1', [req.params.id]);
       if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
-      const { rows } = await pool.query('SELECT runs,wicket,legal,batter_name,batter_runs FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [req.params.id, match.rows[0].innings]);
+      const { rows } = await pool.query('SELECT runs,wicket,legal,batter_name,batter_runs,bowler_name FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [req.params.id, match.rows[0].innings]);
       let intent;
       try { intent = await classify(question.trim()); } catch { return res.status(503).json({ error: 'Match assistant is temporarily unavailable' }); }
       return res.json({ answer: answerFromScore(intent, summarizeBalls(rows), topScorers(rows)) });

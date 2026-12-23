@@ -4,6 +4,29 @@ import express from 'express';
 // consistent database snapshot, even if the simulator commits concurrently.
 export function createSnapshotRouter({ pool }) {
   const router = express.Router();
+  router.get('/:id/scorecard', async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(`SELECT b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
+        FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.innings=m.innings
+        WHERE m.id=$1 ORDER BY b.seq`, [req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'Match not found' });
+      const batters = new Map(), bowlers = new Map();
+      let incomplete = false;
+      for (const b of rows) {
+        if (b.runs == null) continue;
+        if (!b.batter_name || b.batter_runs == null || !b.bowler_name) incomplete = true;
+        if (b.batter_name && b.batter_runs != null) {
+          const p = batters.get(b.batter_name) || { name:b.batter_name,runs:0,balls:0,fours:0,sixes:0 };
+          p.runs += b.batter_runs; if (b.legal) p.balls++; if (b.batter_runs === 4) p.fours++; if (b.batter_runs === 6) p.sixes++; batters.set(p.name,p);
+        }
+        if (b.bowler_name) {
+          const p = bowlers.get(b.bowler_name) || { name:b.bowler_name,runs:0,balls:0,wickets:0 };
+          p.runs += b.runs; if (b.legal) p.balls++; if (b.wicket) p.wickets++; bowlers.set(p.name,p);
+        }
+      }
+      res.json({ batters:[...batters.values()], bowlers:[...bowlers.values()], incomplete });
+    } catch (error) { next(error); }
+  });
   router.get('/:id/snapshot', async (req, res, next) => {
     try {
       const { rows } = await pool.query(`
@@ -26,7 +49,7 @@ export function createSnapshotRouter({ pool }) {
           overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
           runRate: legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0 } },
         balls: row.recent_balls.map(ball => ({ type: 'ball', matchId: ball.match_id, seq: Number(ball.seq), innings: ball.innings,
-          runs: ball.runs, wicket: ball.wicket, legal: ball.legal, batter: ball.batter_name, batterRuns: ball.batter_runs, createdAt: ball.created_at })) });
+          runs: ball.runs, wicket: ball.wicket, legal: ball.legal, batter: ball.batter_name, batterRuns: ball.batter_runs, bowler: ball.bowler_name, createdAt: ball.created_at })) });
     } catch (error) { next(error); }
   });
   return router;

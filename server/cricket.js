@@ -38,7 +38,7 @@ export function nextBattingState(state, ball, legalBallsBefore) {
 
 export function topScorers(balls) {
   if (!balls.length) return { status: 'empty', leaders: [] };
-  if (balls.some(ball => !ball.batter_name || ball.batter_runs == null)) return { status: 'incomplete', leaders: [] };
+  if (balls.some(ball => !ball.batter_name || ball.batter_runs == null || ('bowler_name' in ball && !ball.bowler_name))) return { status: 'incomplete', leaders: [] };
   const totals = new Map();
   for (const ball of balls) totals.set(ball.batter_name, (totals.get(ball.batter_name) || 0) + Number(ball.batter_runs));
   const highest = Math.max(...totals.values());
