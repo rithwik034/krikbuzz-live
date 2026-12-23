@@ -1,5 +1,6 @@
 import express from 'express';
 import { applyScorecard, emptyScorecard } from '../client/scorecard.js';
+import { summarizeBalls } from './cricket.js';
 
 // One statement gives the scoreboard, the replay cursor and recent balls a
 // consistent database snapshot, even if the simulator commits concurrently.
@@ -7,10 +8,17 @@ export function createSnapshotRouter({ pool }) {
   const router = express.Router();
   router.get('/:id/scorecard', async (req, res, next) => {
     try {
-      const { rows } = await pool.query(`SELECT m.innings,b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
-        FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.innings=m.innings
-        WHERE m.id=$1 ORDER BY b.seq`, [req.params.id]);
+      const value = req.query?.innings;
+      if (value !== undefined && (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)) {
+        return res.status(400).json({ error: 'innings must be a positive integer' });
+      }
+      const selected = value === undefined ? null : Number(value);
+      const { rows } = await pool.query(`SELECT m.innings AS current_innings,COALESCE($2::int,m.innings) AS innings,
+          m.home_team,m.away_team,b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
+        FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.innings=COALESCE($2::int,m.innings)
+        WHERE m.id=$1 ORDER BY b.seq`, [req.params.id, selected]);
       if (!rows.length) return res.status(404).json({ error: 'Match not found' });
+      if (rows[0].innings > rows[0].current_innings) return res.status(404).json({ error: 'Innings not found' });
       const batters = new Map(), bowlers = new Map();
       let incomplete = false;
       for (const b of rows) {
@@ -25,7 +33,11 @@ export function createSnapshotRouter({ pool }) {
           p.runs += b.runs; if (b.legal) p.balls++; if (b.wicket) p.wickets++; bowlers.set(p.name,p);
         }
       }
-      res.json({ innings:rows[0].innings, batters:[...batters.values()], bowlers:[...bowlers.values()], incomplete });
+      const innings = rows[0].innings;
+      res.json({ innings, currentInnings:rows[0].current_innings,
+        battingTeam:innings % 2 ? rows[0].home_team : rows[0].away_team,
+        score:summarizeBalls(rows.filter(ball => ball.runs != null)),
+        batters:[...batters.values()], bowlers:[...bowlers.values()], incomplete });
     } catch (error) { next(error); }
   });
   router.get('/:id/snapshot', async (req, res, next) => {

@@ -42,5 +42,25 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     assert.equal(card.incomplete, false);
     assert.equal(card.batters[0].runs, 60);
     assert.equal(card.bowlers[0].wickets, 1);
+    await db.query("UPDATE matches SET innings=2 WHERE id='demo'");
+    await db.query("INSERT INTO balls(match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ('demo',61,2,4,false,true,'Second batter',4,'Second bowler')");
+    const getCard = async (id, innings) => {
+      let status = 200, body;
+      await scorecardHandler({ params: { id }, query: innings === undefined ? {} : { innings } }, { status(value) { status = value; return this; }, json(value) { body = value; return this; } }, error => { throw error; });
+      return { status, body };
+    };
+    const current = await getCard('demo');
+    assert.equal(current.body.innings, 2);
+    assert.equal(current.body.battingTeam, 'Bengaluru Blazers');
+    assert.equal(current.body.score.runs, 4);
+    const previous = await getCard('demo', '1');
+    assert.equal(previous.body.innings, 1);
+    assert.equal(previous.body.battingTeam, 'Mumbai Meteors');
+    assert.equal(previous.body.score.runs, 60);
+    assert.equal(previous.body.batters[0].runs, 60);
+    assert.equal((await getCard('demo', '3')).status, 404);
+    assert.equal((await getCard('demo', '0')).status, 400);
+    assert.equal((await getCard('demo', '1e2')).status, 400);
+    assert.equal((await getCard('missing', '1')).status, 404);
   } finally { await db.close(); }
 });
