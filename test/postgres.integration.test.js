@@ -31,7 +31,7 @@ test('Postgres schema, account, prediction locking and leaderboard work together
     if (text === 'unavailable') throw new Error('offline');
     return text !== 'blocked';
   } }));
-  app.use('/api/matches', createAskRouter({ pool, classify: async question => question === 'What is the score?' ? 'score' : 'unsupported' }));
+  app.use('/api/matches', createAskRouter({ pool, classify: async question => question === 'What is the score?' ? 'score' : question.includes('top scorer') ? 'top_scorer' : 'unsupported' }));
   app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'database error' }); });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -76,5 +76,8 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   assert.equal(response.status, 200);
   assert.match((await response.json()).answer, /1 runs for 0 wickets/);
   response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
-  assert.match((await response.json()).answer, /cannot answer/i);
+  assert.match((await response.json()).answer, /cannot determine/i);
+  await query('UPDATE balls SET batter_name=$1,batter_runs=$2 WHERE match_id=$3 AND seq=$4', ['Test Batter 1', 1, 'demo', 1]);
+  response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
+  assert.match((await response.json()).answer, /Test Batter 1 with 1 runs/);
 });

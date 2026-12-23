@@ -7,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
-import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver } from './cricket.js';
+import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
 import { createChatRouter } from './chat.js';
 import { createAskRouter } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
+import { createSnapshotRouter } from './snapshot.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -24,6 +25,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
 app.use(express.json({ limit: '16kb' }));
+app.use('/api/matches', createSnapshotRouter({ pool }));
 app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));
 app.use('/api/matches', createPredictionRouter({ pool, secret: process.env.JWT_SECRET }));
 const server = createServer(app);
@@ -32,7 +34,7 @@ const simulating = new Set();
 
 function ballJson(row) {
   return { type: 'ball', matchId: row.match_id, seq: Number(row.seq), innings: row.innings,
-    runs: row.runs, wicket: row.wicket, legal: row.legal, createdAt: row.created_at };
+    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, createdAt: row.created_at };
 }
 function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -119,13 +121,19 @@ async function simulateBall(matchId = 'demo') {
     const all = (await client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings])).rows;
     const score = summarizeBalls(all);
     let innings = match.innings;
+    let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
     if (score.legalBalls >= 120 || score.wickets >= 10) {
       innings += 1;
-      await client.query('UPDATE matches SET innings=$1 WHERE id=$2', [innings, matchId]);
+      batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
     const ball = makeDelivery();
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal]);
+    const battingTeam = innings % 2 === 1 ? match.home_team : match.away_team;
+    const batter = `${battingTeam} Batter ${batting.striker}`;
+    const legalBallsBefore = innings === match.innings ? score.legalBalls : 0;
+    const nextState = nextBattingState(batting, ball, legalBallsBefore);
+    await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));

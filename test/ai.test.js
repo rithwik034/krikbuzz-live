@@ -8,7 +8,7 @@ test('questions produce only server-calculated stats or an explicit refusal', as
   const intent = await classifyQuestion('What is the score?', { apiKey: 'test', fetchFn: reply({ intent: 'score' }) });
   assert.equal(answerFromScore(intent, score), 'The current score is 24 runs for 2 wickets after 3.4 overs.');
   assert.match(answerFromScore('unsupported', score), /cannot answer/i);
-  assert.equal(await classifyQuestion('Who is the top scorer?', { apiKey: 'test', fetchFn: reply({ intent: 'fabricated' }) }), 'unsupported');
+  assert.equal(await classifyQuestion('Who is the top scorer?', { apiKey: 'test', fetchFn: reply({ intent: 'fabricated' }) }), 'top_scorer');
 });
 test('commentary rejects unrelated numbers and invented wickets', async () => {
   const ball = { runs: 4, wicket: false, legal: true };

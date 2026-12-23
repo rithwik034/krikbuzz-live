@@ -60,7 +60,7 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   response = await fetch(`${base}/api/matches/${matchId}/chat`); assert.equal(response.status, 200);
   assert.equal((await response.json()).messages[0].text, 'Stored message');
   const answer = await (await post(`/api/matches/${matchId}/ask`, { question: 'Who is the top scorer?' })).json();
-  assert.match(answer.answer, /cannot answer/i);
+  assert.match(answer.answer, /cannot determine/i);
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=${matchId}&since=3`);
   t.after(() => socket.terminate());
   const received = [];
@@ -77,6 +77,12 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const simulated = await response.json();
   assert.equal(simulated.ball.matchId, matchId);
   assert.equal(simulated.ball.seq, 7);
+  assert.match(simulated.ball.batter, /^Test A Batter [1-9]/);
+  assert.equal(simulated.ball.batterRuns, simulated.ball.runs);
+  response = await fetch(`${base}/api/matches/${matchId}/snapshot`);
+  const snapshot = await response.json();
+  assert.equal(snapshot.match.lastSeq, 7);
+  assert.equal(snapshot.match.score.legalBalls, 7);
   response = await post('/api/matches/missing-match/simulate', {}, session.token); assert.equal(response.status, 404);
   const adminEnv = { ...process.env, ADMIN_EMAIL: adminEmail, ADMIN_NAME: 'Temporary admin', ADMIN_PASSWORD: randomUUID() };
   const exec = promisify(execFile);

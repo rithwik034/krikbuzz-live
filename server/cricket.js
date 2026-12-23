@@ -27,6 +27,24 @@ export function makeDelivery(random = Math.random) {
   return { runs: 6, wicket: false, legal: true };
 }
 
+// Each delivery is credited to the current striker before ends are swapped.
+export function nextBattingState(state, ball, legalBallsBefore) {
+  let { striker, nonstriker, nextBatter } = state;
+  if (ball.wicket && nextBatter <= 11) { striker = nextBatter; nextBatter += 1; }
+  if (ball.runs % 2 === 1) [striker, nonstriker] = [nonstriker, striker];
+  if (ball.legal && (legalBallsBefore + 1) % 6 === 0) [striker, nonstriker] = [nonstriker, striker];
+  return { striker, nonstriker, nextBatter };
+}
+
+export function topScorers(balls) {
+  if (!balls.length) return { status: 'empty', leaders: [] };
+  if (balls.some(ball => !ball.batter_name || ball.batter_runs == null)) return { status: 'incomplete', leaders: [] };
+  const totals = new Map();
+  for (const ball of balls) totals.set(ball.batter_name, (totals.get(ball.batter_name) || 0) + Number(ball.batter_runs));
+  const highest = Math.max(...totals.values());
+  return { status: 'complete', leaders: [...totals.entries()].filter(([, runs]) => runs === highest).sort(([a], [b]) => a.localeCompare(b)).map(([name, runs]) => ({ name, runs })) };
+}
+
 export function runBucket(runs) {
   return runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+';
 }
