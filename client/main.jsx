@@ -4,6 +4,7 @@ import './styles.css';
 import Features from './Features.jsx';
 import { applyBall } from './score.js';
 import { applyScorecard } from './scorecard.js';
+import { mergeSummary } from './summary.js';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -50,7 +51,7 @@ function App() {
         socket.onmessage = event => {
           const ball = JSON.parse(event.data);
           if (ball.type === 'commentary') { setCommentary(previous => Object.fromEntries(Object.entries({ ...previous, [ball.seq]: ball.text }).filter(([seq]) => Number(seq) > latest.current - 50))); return; }
-          if (ball.type === 'summary') { setSummary(previous => !previous || ball.innings >= previous.innings ? ball : previous); return; }
+          if (ball.type === 'summary') { setSummary(previous => mergeSummary(previous, ball)); return; }
           if (ball.type !== 'ball') { setLiveEvent(ball); return; }
           if (ball.seq <= latest.current) return;
           latest.current = ball.seq;
@@ -93,7 +94,7 @@ function App() {
     if (!match) return;
     let cancelled = false;
     fetch('/api/matches/demo/summary').then(response => { if (!response.ok) throw new Error('Summary unavailable'); return response.json(); })
-      .then(data => { if (!cancelled) setSummary(previous => !previous || (data.summary && data.summary.innings >= previous.innings) ? data.summary : previous); }).catch(() => {});
+      .then(data => { if (!cancelled) setSummary(previous => mergeSummary(previous, data.summary)); }).catch(() => {});
     return () => { cancelled = true; };
   }, [match?.innings, connection]);
   const battingSide = innings % 2 === 1 ? 'home' : 'away';
