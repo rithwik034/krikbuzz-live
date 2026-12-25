@@ -170,7 +170,12 @@ if (existsSync(join(root, 'dist/index.html'))) {
   app.use(express.static(join(root, 'dist')));
   app.get('*', (_req, res) => res.sendFile(join(root, 'dist/index.html')));
 }
-app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'Server error' }); });
+app.use((err, _req, res, _next) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error:'Invalid JSON body' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error:'Request body is too large' });
+  console.error('Request failed:', err.code || err.name || 'unknown');
+  return res.status(500).json({ error:'Server error' });
+});
 server.listen(Number(process.env.PORT || 3000), () => console.log(`Krikbuzz server listening on port ${process.env.PORT || 3000}`));
 if (process.env.DISABLE_SIMULATOR !== '1') {
   setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);

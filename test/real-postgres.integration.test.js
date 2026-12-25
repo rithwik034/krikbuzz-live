@@ -42,6 +42,10 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(ready, true, 'Test server did not start');
+  let malformed = await fetch(`${base}/api/auth/signup`, { method:'POST', headers:{ 'content-type':'application/json' }, body:'{' });
+  assert.equal(malformed.status, 400);
+  malformed = await fetch(`${base}/api/auth/signup`, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ value:'x'.repeat(17000) }) });
+  assert.equal(malformed.status, 413);
   const post = (path, body, token) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   let response = await post('/api/auth/signup', { email, password, name: 'Temporary integration test' });
   assert.equal(response.status, 200);
