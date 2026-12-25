@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 async function request(path, { method = 'GET', body, token } = {}) {
   const response = await fetch(path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -23,9 +23,14 @@ export default function Features({ innings, legalBalls, wickets, lastSeq, liveEv
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const speechSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const token = session?.token;
   const over = Math.floor(legalBalls / 6) + 1 + (legalBalls % 6 ? 1 : 0);
   const locked = over > 20 || legalBalls >= 120 || wickets >= 10;
+  useEffect(() => () => { if (recognitionRef.current) { recognitionRef.current.onend = null; recognitionRef.current.abort(); } }, []);
+  useEffect(() => { if (tab !== 'ask' && recognitionRef.current) recognitionRef.current.stop(); }, [tab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,6 +63,20 @@ export default function Features({ innings, legalBalls, wickets, lastSeq, liveEv
   const predict = () => void perform(async () => { await request('/api/matches/demo/predictions', { method: 'POST', token, body: { innings, over, bucket } }); setNotice(`Prediction saved for over ${over}.`); });
   const sendChat = event => { event.preventDefault(); void perform(async () => { await request('/api/matches/demo/chat', { method: 'POST', token, body: { text } }); setText(''); }); };
   const ask = event => { event.preventDefault(); void perform(async () => { const data = await request('/api/matches/demo/ask', { method: 'POST', body: { question } }); setAnswer(data.answer); }); };
+  const dictate = () => {
+    if (listening && recognitionRef.current) { recognitionRef.current.stop(); return; }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+    try {
+      const recognition = new SpeechRecognition();
+      recognitionRef.current = recognition;
+      recognition.lang = 'en-IN'; recognition.interimResults = false; recognition.maxAlternatives = 1;
+      recognition.onresult = event => { const spoken = event.results?.[0]?.[0]?.transcript; if (spoken) setQuestion(spoken.slice(0, 500)); };
+      recognition.onerror = event => { if (event.error !== 'aborted') setError('Voice input could not start. Check microphone permission or type your question.'); };
+      recognition.onend = () => { setListening(false); recognitionRef.current = null; };
+      setError(''); setListening(true); recognition.start();
+    } catch { recognitionRef.current = null; setListening(false); setError('Voice input is unavailable. Please type your question.'); }
+  };
   const tabs = [['predictions', 'Predict'], ['chat', 'Chat'], ['ask', 'Ask']];
   const navigateTabs = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -75,6 +94,6 @@ export default function Features({ innings, legalBalls, wickets, lastSeq, liveEv
     {!session ? <form className="feature-form" onSubmit={authenticate}><p>Sign in to make predictions and join the conversation.</p>{signup && <label>Name<input value={name} onChange={event => setName(event.target.value)} autoComplete="name" required maxLength={100} /></label>}<label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label><button className="primary-button" disabled={busy}>{signup ? 'Create account' : 'Sign in'}</button><button className="text-button" type="button" onClick={() => setSignup(!signup)}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button></form> : <div className="signed-in">Signed in as <strong>{session.user.name}</strong><button type="button" className="text-button" onClick={signOut}>Sign out</button></div>}
     {tab === 'predictions' && <div className="feature-content" role="tabpanel"><h3>Predict the next over</h3><p>{locked ? 'No upcoming over is available in this innings.' : `Innings ${innings} · Over ${over}. Pick a runs range before the over starts.`}</p><div className="bucket-options">{['0-5', '6-10', '11+'].map(value => <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)}>{value}</button>)}</div><button type="button" className="primary-button" disabled={!token || locked || busy || connection !== 'Live'} onClick={predict}>Submit prediction</button><p className="feature-hint">{connection !== 'Live' ? 'Reconnect to submit a prediction.' : !token ? 'Sign in to predict.' : locked ? 'Wait for the next innings.' : 'Predictions close when this over starts.'}</p><h3>Leaderboard</h3>{leaderboard.length ? <ol className="leaderboard">{leaderboard.slice(0, 10).map(row => <li key={row.id}><span>{row.name}</span><strong>{row.points} pts</strong></li>)}</ol> : <p>{connection === 'Live' ? 'No predictions yet. Be the first!' : 'Leaderboard unavailable while offline.'}</p>}</div>}
     {tab === 'chat' && <div className="feature-content" role="tabpanel"><h3>Fan chat</h3><p>Be respectful. Messages are moderated; limit five per ten seconds.</p><div className="chat-feed" aria-live="polite">{chat.length ? chat.map(item => <p key={item.id}><strong>{item.user?.name || 'Fan'}:</strong> {item.text}</p>) : <p>{connection === 'Live' ? 'No messages yet. Start the conversation!' : 'Chat unavailable while offline.'}</p>}</div><form className="feature-form" onSubmit={sendChat}><label>Message<input value={text} onChange={event => setText(event.target.value)} maxLength={500} required disabled={!token || connection !== 'Live'} /></label><button className="primary-button" disabled={!token || busy || connection !== 'Live'}>Send message</button></form></div>}
-    {tab === 'ask' && <div className="feature-content" role="tabpanel"><h3>Ask the match</h3><p>Ask about the current score, wickets, overs, run rate, or top scorer.</p><form className="feature-form" onSubmit={ask}><label>Question<input value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required placeholder="What is the score?" /></label><button className="primary-button" disabled={busy}>Ask</button></form>{answer && <p className="answer" role="status">{answer}</p>}</div>}
+    {tab === 'ask' && <div className="feature-content" role="tabpanel"><h3>Ask the match</h3><p>Ask about the current score, wickets, overs, run rate, or top scorer.</p><form className="feature-form" onSubmit={ask}><label>Question<input value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required placeholder="What is the score?" /></label>{speechSupported ? <><button type="button" className="voice-button" aria-pressed={listening} onClick={dictate}>{listening ? 'Stop listening' : '🎙 Use voice'}</button><p className="feature-hint">Your browser may send audio to its speech provider. Review the text before asking.</p></> : <p className="feature-hint">Voice input is not supported in this browser; type your question.</p>}<button className="primary-button" disabled={busy || connection !== 'Live'}>Ask</button></form>{answer && <p className="answer" role="status">{answer}</p>}</div>}
   </section>;
 }

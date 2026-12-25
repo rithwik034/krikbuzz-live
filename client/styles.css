@@ -8,3 +8,4 @@
 .team-total{font-size:13px;color:#4a6251;margin:12px 0 0}.team-total strong{font:700 20px 'Space Grotesk',sans-serif;color:#183a27;margin-left:8px}.team-total span{font-size:12px;color:#788c7b}
 .summary-card{background:#e5edda;border:1px solid #dce8d4;border-radius:16px;padding:26px;margin-top:20px}.summary-card h2{font-size:24px;margin:0 0 12px}.summary-card p:not(.kicker),.summary-card li{font-size:12px;line-height:1.65;color:#536b56}.summary-card ol{padding-left:20px;margin:12px 0 0}.summary-card li{padding:4px 0}
 .main-column,.side-column{min-width:0}@media(max-width:750px){.layout{grid-template-columns:minmax(0,1fr)}}
+.voice-button{border:1px solid #b8cfb1;border-radius:8px;background:#f4f8ef;color:#294a31;padding:10px;font:700 12px 'DM Sans',sans-serif;cursor:pointer}.voice-button[aria-pressed=true]{background:#e6f4d8;border-color:#6d9c46}.voice-button:focus-visible{outline:3px solid #90bc4c;outline-offset:2px}
