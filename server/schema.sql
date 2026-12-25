@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS balls (
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_name TEXT;
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_runs INTEGER;
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS bowler_name TEXT;
+CREATE INDEX IF NOT EXISTS balls_match_innings_seq ON balls(match_id,innings,seq);
 
 CREATE TABLE IF NOT EXISTS commentary_templates (
   template_key TEXT PRIMARY KEY,
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS ball_commentary (
   PRIMARY KEY (match_id, seq),
   FOREIGN KEY (match_id, seq) REFERENCES balls(match_id, seq)
 );
+CREATE INDEX IF NOT EXISTS ball_commentary_pending ON ball_commentary(created_at,match_id,seq) WHERE text IS NULL;
 
 CREATE TABLE IF NOT EXISTS predictions (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -68,6 +70,7 @@ CREATE TABLE IF NOT EXISTS predictions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (match_id, user_id, innings, over_number)
 );
+CREATE INDEX IF NOT EXISTS predictions_unscored ON predictions(match_id,innings,over_number) WHERE points IS NULL;
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -77,6 +80,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_messages_match_id_id ON chat_messages(match_id,id DESC);
+CREATE INDEX IF NOT EXISTS chat_messages_rate_limit ON chat_messages(match_id,user_id,created_at DESC);
 
 INSERT INTO matches (id, home_team, away_team) VALUES ('demo', 'Mumbai Meteors', 'Bengaluru Blazers')
 ON CONFLICT (id) DO NOTHING;

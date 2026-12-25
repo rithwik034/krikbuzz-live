@@ -29,4 +29,5 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - `WALKTHROUGH.md` explains the implementation, replay, AI grounding, testing and scale limitations for interview preparation. It is a study aid and needs the participant's review.
 - Added explicit match, leaderboard and chat loading or unavailable messages so a missing response is not shown as a genuine zero score or empty leaderboard. Production build and local browser loading passed.
 - The PostgreSQL integration test now also checks match listing, sequence-filtered ball history, invalid sequence handling, locking a started over and accepting the next-over prediction. The deployed contract still needs verification.
+- On 25 December, `npm audit` reported zero known vulnerabilities for the installed dependency tree. This result can change and is not a full security review.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.

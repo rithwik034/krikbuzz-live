@@ -12,4 +12,6 @@ The current design assumes one server process. Multiple processes require shared
 
 PostgreSQL stores users, matches, sequenced balls, predictions, chat, commentary and innings summaries. Each delivery is committed with its sequence and a commentary job before it is sent to connected clients. Predictions reference the innings and over and are scored after that over finishes; unique constraints prevent duplicate predictions. The scoreboard and scorecards are derived from stored deliveries.
 
+Indexes support current-innings ball reads, pending commentary, unscored predictions and recent per-user chat checks as the demo history grows. Indexes improve access paths but do not establish production capacity; query plans and performance should be measured on the deployed database.
+
 At an innings transition, the server queues a summary in the same transaction. A separate worker computes candidate facts from stored balls and asks the model to select three. The application accepts only distinct valid selections and publishes the server-written facts. Failed jobs remain pending for retry and do not delay the live ball. One process owns the worker; multi-instance production use would need coordinated job claims and shared broadcasts.
