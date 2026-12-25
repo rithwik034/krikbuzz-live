@@ -22,4 +22,5 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - Added an offline scorecard and web app manifest. A local browser reloaded successfully while the server was stopped and identified the saved score as offline; cross-device install testing remains.
 - Added optional browser speech recognition for match questions. Browser support, microphone permission and the deployed voice flow still need a hands-on check.
 - A real-provider HTTP integration test accepted a synthetic benign chat message and rejected a synthetic abusive one; it removed its temporary records. Broader moderation and sustained quota behavior remain to be checked.
+- Added `scripts/check-live.js` for 50 connected fans, delivery timing and reconnect replay. The latest local run observed a maximum arrival spread of 196 ms and delivery ages of 12–212 ms; this does not establish public-site performance, and the age measurement requires synchronized clocks.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
