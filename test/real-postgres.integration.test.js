@@ -76,8 +76,19 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   assert.deepEqual(received, [4, 5, 6]);
   response = await post(`/api/matches/${matchId}/simulate`, {}, session.token); assert.equal(response.status, 403);
   await pool.query('UPDATE users SET role=$1 WHERE id=$2 AND email=$3', ['admin', userId, email]);
+  const fans = Array.from({ length:50 }, () => new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=${matchId}&since=6`));
+  t.after(() => fans.forEach(fan => fan.terminate()));
+  const gotBall = Promise.all(fans.map(fan => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('A fan did not receive the live delivery')), 3000);
+    fan.on('message', data => { const event = JSON.parse(data); if (event.type === 'ball' && event.seq === 7) { clearTimeout(timer); resolve(performance.now()); } });
+    fan.on('error', error => { clearTimeout(timer); reject(error); });
+  })));
+  await Promise.all(fans.map(fan => once(fan, 'open')));
+  const started = performance.now();
   response = await post(`/api/matches/${matchId}/simulate`, {}, session.token);
   assert.equal(response.status, 201);
+  const arrivals = await gotBall;
+  assert.ok(Math.max(...arrivals) - started < 1000, '50 local fans did not receive the ball within one second');
   const simulated = await response.json();
   assert.equal(simulated.ball.matchId, matchId);
   assert.equal(simulated.ball.seq, 7);

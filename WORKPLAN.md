@@ -15,6 +15,6 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 
 - AI-selected innings highlights are stored, broadcast and shown in the match centre; the model chooses only from computed facts. Local unit, database and one real-provider selection test passed.
 - Predictions can be submitted during the previous over and lock when the selected over starts; local SQL tests cover this window.
-- The production build, automated tests, and an opt-in real PostgreSQL integration test passed locally. Full browser journeys and public-site concurrency tests remain.
+- The production build, automated tests, and an opt-in real PostgreSQL integration test passed locally. The PostgreSQL-backed app also delivered a simulated ball to 50 local WebSocket clients within one second. Full browser journeys and public-site concurrency tests remain.
 - Oracle says Free Tier signup requires credit/debit card verification and Always Free capacity may be unavailable. An account is not yet available; no deployment has been performed. See [Oracle FAQ](https://www.oracle.com/cloud/free/faq/) and [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
