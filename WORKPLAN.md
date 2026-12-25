@@ -27,4 +27,5 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - History review found only `.env.example` among tracked `.env`-named files and no matches for a common Groq key prefix. This narrow search is not a complete secret audit.
 - Reviewer fan accounts can be created using sign-up; admin access needs a dedicated account and a private credential-sharing route before submission.
 - `WALKTHROUGH.md` explains the implementation, replay, AI grounding, testing and scale limitations for interview preparation. It is a study aid and needs the participant's review.
+- Added explicit match, leaderboard and chat loading or unavailable messages so a missing response is not shown as a genuine zero score or empty leaderboard. Production build and local browser loading passed.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
