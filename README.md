@@ -30,6 +30,10 @@ Work in progress for the India AI Open Full Stack Developer build. The demo prov
 
 After the database tables have been created, set `ADMIN_EMAIL`, `ADMIN_NAME` and `ADMIN_PASSWORD` in the server process environment, then run `npm run create:admin`. The password must contain at least 12 characters and no more than 72 UTF-8 bytes. The command refuses to overwrite an existing account. Supply the password privately, remove it from the environment afterward, and never commit it. An admin bearer token can call `POST /api/matches/:id/simulate`; ordinary fans receive 403.
 
+## Reviewer test access
+
+No shared test credentials are included in the repository. A reviewer can create a fan account using the sign-up form and then try predictions and chat. The operator can create a dedicated admin account using the process above when admin access is needed, and provide its credentials privately through the agreed submission channel. Before submission, verify what reviewer access the organisers require and provide appropriate test access without exposing personal credentials.
+
 ## AI usage log
 
 OpenAI Codex assisted with planning, scaffolding, the live replay hub, authentication, prediction endpoints, chat moderation and history, AI match features and innings summaries, the activity interface, admin simulation, batter scoring, bounded match snapshots and SQL integration tests including real PostgreSQL checks. The participant should review each change, record additional AI usage as work progresses, and understand the code before submitting.
