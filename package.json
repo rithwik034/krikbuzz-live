@@ -11,7 +11,7 @@
     "start": "node server/index.js",
     "create:admin": "node scripts/create-admin.js",
     "test": "node --test",
-    "test:postgres": "node --test test/real-postgres.integration.test.js",
+    "test:postgres": "node --test test/real-postgres.integration.test.js test/concurrency-postgres.test.js",
     "test:provider": "node --test test/live-provider.integration.test.js"
   },
   "dependencies": {

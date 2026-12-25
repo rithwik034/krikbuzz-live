@@ -23,4 +23,5 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - Added optional browser speech recognition for match questions. Browser support, microphone permission and the deployed voice flow still need a hands-on check.
 - A real-provider HTTP integration test accepted a synthetic benign chat message and rejected a synthetic abusive one; it removed its temporary records. Broader moderation and sustained quota behavior remain to be checked.
 - Added `scripts/check-live.js` for 50 connected fans, delivery timing and reconnect replay. The latest local run observed a maximum arrival spread of 196 ms and delivery ages of 12–212 ms; this does not establish public-site performance, and the age measurement requires synchronized clocks.
+- Browser testing covered temporary account signup, a next-over prediction and a moderated chat message; the temporary records were deleted. A separate real PostgreSQL concurrency test verified the five-messages-per-ten-seconds limit with eight simultaneous messages.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
