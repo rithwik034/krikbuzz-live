@@ -51,6 +51,15 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '6-10' }, session.token); assert.equal(response.status, 201);
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '0-5' }, session.token); assert.equal(response.status, 409);
   for (let seq = 1; seq <= 6; seq++) await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,1,1,false,true)', [matchId, seq]);
+  response = await fetch(`${base}/api/matches`);
+  assert.equal(response.status, 200);
+  const listed = (await response.json()).matches.find(match => match.id === matchId);
+  assert.equal(listed.score.runs, 6);
+  assert.equal(listed.score.overs, '1.0');
+  response = await fetch(`${base}/api/matches/${matchId}/balls?since=3`);
+  assert.deepEqual((await response.json()).balls.map(ball => ball.seq), [4,5,6]);
+  response = await fetch(`${base}/api/matches/${matchId}/balls?since=-1`);
+  assert.equal(response.status, 400);
   await pool.query('INSERT INTO ball_commentary(match_id,seq,text) VALUES ($1,1,$2),($1,2,$3)', [matchId, 'One run to the leg side', 'One run!']);
   response = await fetch(`${base}/api/matches/${matchId}/commentary`);
   assert.deepEqual((await response.json()).commentary, [{ seq: 2, text: 'One run!' }]);
@@ -95,6 +104,10 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   assert.match(simulated.ball.batter, /^Test A · /);
   assert.match(simulated.ball.bowler, /^Test B · /);
   assert.equal(simulated.ball.batterRuns, simulated.ball.runs);
+  response = await post(`/api/matches/${matchId}/predictions`, { innings:1, over:2, bucket:'0-5' }, session.token);
+  assert.equal(response.status, 409);
+  response = await post(`/api/matches/${matchId}/predictions`, { innings:1, over:3, bucket:'0-5' }, session.token);
+  assert.equal(response.status, 201);
   response = await fetch(`${base}/api/matches/${matchId}/snapshot`);
   const snapshot = await response.json();
   assert.equal(snapshot.match.lastSeq, 7);
