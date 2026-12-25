@@ -5,6 +5,10 @@ import Features from './Features.jsx';
 import { applyBall } from './score.js';
 import { applyScorecard } from './scorecard.js';
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
 function App() {
   const [match, setMatch] = useState(null);
   const [balls, setBalls] = useState([]);
@@ -18,6 +22,7 @@ function App() {
   const [previousCard, setPreviousCard] = useState(null);
   const [previousError, setPreviousError] = useState(false);
   const [cardRetry, setCardRetry] = useState(0);
+  const [savedAt, setSavedAt] = useState(null);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -56,12 +61,32 @@ function App() {
         socket.onclose = () => { if (!stopped) { setConnection('Reconnecting'); retry = setTimeout(connect, 2000); } };
         socket.onerror = () => socket.close();
       } catch (err) {
-        if (!stopped) { setError(err.message); setConnection('Offline'); retry = setTimeout(connect, 3000); }
+        if (!stopped) {
+          if (latest.current === 0) {
+            try {
+              const saved = JSON.parse(localStorage.getItem('krikbuzz-offline-score') || 'null');
+              if (saved?.match && saved?.scorecard && Array.isArray(saved.balls)) {
+                setMatch(saved.match); setScorecard(saved.scorecard); setBalls(saved.balls);
+                latest.current = saved.match.lastSeq; setSavedAt(saved.savedAt);
+              }
+            } catch {}
+          }
+          setError('The live match service is unavailable.'); setConnection('Offline'); retry = setTimeout(connect, 3000);
+        }
       }
     }
     connect();
     return () => { stopped = true; clearTimeout(retry); socket?.close(); };
   }, []);
+
+  useEffect(() => {
+    if (connection !== 'Live' || !match || !scorecard || match.lastSeq !== scorecard.lastSeq) return;
+    try {
+      const time = new Date().toISOString();
+      localStorage.setItem('krikbuzz-offline-score', JSON.stringify({ match, scorecard, balls, savedAt:time }));
+      setSavedAt(time);
+    } catch {}
+  }, [connection, match, scorecard, balls]);
 
   const innings = match?.innings ?? 1;
   useEffect(() => {
@@ -95,9 +120,9 @@ function App() {
     <main>
       <div className="eyebrow"><span className="dot" /> LIVE MATCH CENTRE <span className="eyebrow-end">DEMO MATCH / 01</span></div>
       <div className="intro"><div><p className="kicker">EVERY BALL. EVERY MOMENT.</p><h1>Cricket, <em>as it happens.</em></h1><p>Your front-row seat to the match, one delivery at a time.</p></div><div className="match-label">THE LIVE<br/><strong>EXPERIENCE <span>↗</span></strong></div></div>
-      {error && <p className="error" role="alert">{error} Retrying automatically.</p>}
+      {error && <p className="error" role="alert">{error} {savedAt ? `Showing saved score from ${new Date(savedAt).toLocaleString()}. ` : ''}Retrying automatically.</p>}
       <div className="layout"><section className="main-column" aria-label="Match score and ball feed">
-        <article className="score-card"><div className="card-top"><span><i className="dot" /> LIVE NOW <span className="separator">/</span> DEMO MATCH</span><span>INNINGS {innings}</span></div>
+        <article className="score-card"><div className="card-top"><span><i className="dot" /> {connection === 'Live' ? 'LIVE NOW' : 'LAST AVAILABLE SCORE'} <span className="separator">/</span> DEMO MATCH</span><span>INNINGS {innings}</span></div>
           <div className="teams"><div className="team"><span className="crest orange">M</span><div><h2>{match?.homeTeam || 'Mumbai Meteors'}</h2><p>HOME TEAM</p></div></div><span className="versus">VS</span><div className="team away"><div><h2>{match?.awayTeam || 'Bengaluru Blazers'}</h2><p>AWAY TEAM</p></div><span className="crest blue">B</span></div></div>
           <div className="score-row"><div><p className="label">CURRENT SCORE</p><strong className="score">{score.runs}<span> / {score.wickets}</span></strong></div><div className="score-meta"><div><p className="label">OVERS</p><strong>{score.overs}</strong></div><div><p className="label">RUN RATE</p><strong>{Number(score.runRate).toFixed(2)}</strong></div></div></div>
           <div className="last-over"><span>RECENT BALLS</span><div className="bubbles">{recent.length ? recent.map(ball => <span key={ball.seq} className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.wicket ? 'W' : ball.runs}</span>) : <span className="muted">Waiting for the first ball…</span>}</div></div>
@@ -105,7 +130,7 @@ function App() {
         <section className="scorecard-panel" aria-label="Team scorecards"><div className="section-heading"><div><p className="kicker">THE PLAYERS BEHIND THE SCORE</p><h2>Scorecard <span>↗</span></h2></div><span className="subtle">DEMO MATCH</span></div>
           <div className="team-selector" role="group" aria-label="Choose batting team"><button type="button" aria-pressed={activeSide === 'home'} onClick={() => setSelectedTeam('home')}>{match?.homeTeam || 'Mumbai Meteors'}</button><button type="button" aria-pressed={activeSide === 'away'} onClick={() => setSelectedTeam('away')}>{match?.awayTeam || 'Bengaluru Blazers'}</button></div>
           {selectedInnings < 1 ? <p className="empty">{selectedName} has not batted yet.</p> : previousError && selectedInnings !== innings ? <p className="empty" role="alert">Could not load this scorecard. <button type="button" className="text-button" onClick={() => setCardRetry(n => n + 1)}>Try again</button></p> : !visibleCard || visibleCard.innings !== selectedInnings ? <p className="empty">Loading scorecard…</p> : <>
-          <p className="scorecard-note">Innings {selectedInnings} · {selectedInnings === innings ? 'Live' : 'Completed'} · {selectedName} batting</p>
+          <p className="scorecard-note">Innings {selectedInnings} · {selectedInnings === innings ? (connection === 'Live' ? 'Live' : 'Last available') : 'Completed'} · {selectedName} batting</p>
           <p className="team-total">{selectedName} <strong>{(selectedInnings === innings ? score : visibleCard.score).runs} / {(selectedInnings === innings ? score : visibleCard.score).wickets}</strong> <span>({(selectedInnings === innings ? score : visibleCard.score).overs} overs)</span></p>
           {visibleCard.incomplete && <p className="scorecard-note">Some earlier deliveries lack player details. Figures below include only recorded deliveries and may be incomplete.</p>}
           <div className="table-wrap"><table><caption>{selectedName} batting</caption><thead><tr><th scope="col">Batter</th><th scope="col">Status</th><th scope="col">R</th><th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th></tr></thead><tbody>{visibleCard.batters.map(p => <tr key={p.name}><th scope="row">{p.name}</th><td>{p.out ? 'Out' : visibleCard.incomplete ? '—' : 'Not out'}</td><td>{p.runs}</td><td>{p.balls}</td><td>{p.fours}</td><td>{p.sixes}</td><td>{p.balls ? (p.runs * 100 / p.balls).toFixed(1) : '0.0'}</td></tr>)}</tbody></table>{!visibleCard.batters.length && <p className="empty">No recorded batter details yet.</p>}</div>

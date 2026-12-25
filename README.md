@@ -20,6 +20,7 @@ Work in progress for the India AI Open Full Stack Developer build. The demo prov
 - The match centre loads a complete score and the latest 50 deliveries in one snapshot, then catches up via WebSocket sequence numbers.
 - The demo uses fictional players and records batter and bowler details for new balls. The current-innings scorecard updates with live deliveries and retains dismissed batters. Innings with legacy deliveries missing player details show recorded figures with an incomplete-data notice. The simulator currently generates legal balls without extras.
 - When an innings ends, an asynchronous AI job selects three highlights from server-calculated facts. It stores and broadcasts the selection; invalid or unavailable model responses leave the job pending for retry. A single live provider test passed; production reliability is not yet verified.
+- The installable web app caches its shell and the last live scorecard for offline viewing after an initial online visit. Offline data is labelled with its saved time; private API responses are not cached. A local browser reload with the server stopped passed; installation and behavior across devices still need testing.
 - Not implemented yet: production deployment, full contract tests, and a 50-client load test against the live deployment. The activity interface still needs full end-to-end testing.
 
 ## Admin setup

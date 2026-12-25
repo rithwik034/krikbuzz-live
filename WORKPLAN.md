@@ -19,4 +19,5 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - Oracle says Free Tier signup requires credit/debit card verification and Always Free capacity may be unavailable. An account is not yet available; no deployment has been performed. See [Oracle FAQ](https://www.oracle.com/cloud/free/faq/) and [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
 - A single-instance Docker Compose and HTTPS proxy deployment is prepared in `deploy/`. Compose configuration syntax was checked locally; the Docker daemon was unavailable, so the container image and deployment have not been tested.
 - At a 390 px viewport, corrected page-wide horizontal overflow and verified the live scorecard loads; full mobile and accessibility coverage remains.
+- Added an offline scorecard and web app manifest. A local browser reloaded successfully while the server was stopped and identified the saved score as offline; cross-device install testing remains.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
