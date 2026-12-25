@@ -28,8 +28,8 @@ test('records and formats dismissals without inventing missing details', () => {
   assert.equal(dismissalLabel(card.batters[0]), 'c Fielder b Bowler');
   assert.equal(dismissalLabel({ out:true, dismissal:{ type:'bowled', bowler:'Bowlers · Bowler' } }), 'b Bowler');
   assert.equal(dismissalLabel({ out:true, dismissal:{ type:'lbw', bowler:'Bowlers · Bowler' } }), 'lbw b Bowler');
-  assert.equal(dismissalLabel({ out:true, dismissal:null }), 'Out');
-  assert.equal(dismissalLabel({ out:true, dismissal:{ type:'caught', bowler:'Bowlers · Bowler' } }), 'Out');
+  assert.equal(dismissalLabel({ out:true, dismissal:null }), 'Out (details not recorded)');
+  assert.equal(dismissalLabel({ out:true, dismissal:{ type:'caught', bowler:'Bowlers · Bowler' } }), 'Out (details not recorded)');
   assert.equal(dismissalLabel({ out:false }), 'Not out');
   assert.equal(dismissalLabel({ out:false }, true), '—');
 });

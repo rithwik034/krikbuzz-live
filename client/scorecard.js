@@ -5,11 +5,11 @@ import { shortPlayerName } from './player-display.js';
 export function dismissalLabel(player, incomplete = false) {
   if (!player.out) return incomplete ? '—' : 'Not out';
   const { type, bowler, fielder } = player.dismissal || {};
-  if (!bowler) return 'Out';
+  if (!bowler) return 'Out (details not recorded)';
   if (type === 'bowled') return `b ${shortPlayerName(bowler)}`;
   if (type === 'lbw') return `lbw b ${shortPlayerName(bowler)}`;
   if (type === 'caught' && fielder) return `c ${shortPlayerName(fielder)} b ${shortPlayerName(bowler)}`;
-  return 'Out';
+  return 'Out (details not recorded)';
 }
 
 export function emptyScorecard(innings, lastSeq = 0) {
