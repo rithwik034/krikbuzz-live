@@ -61,7 +61,7 @@ export function createSnapshotRouter({ pool }) {
       const currentBalls = row.innings_balls.map(ball => ({ seq:Number(ball.seq), innings:ball.innings, runs:ball.runs, wicket:ball.wicket, legal:ball.legal, batter:ball.batter_name, batterRuns:ball.batter_runs, bowler:ball.bowler_name }));
       const scorecard = currentBalls.reduce(applyScorecard, emptyScorecard(row.innings));
       scorecard.lastSeq = Number(row.last_seq);
-      return res.json({ scorecard, match: { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team,
+      return res.json({ scorecard, inningsBalls: currentBalls, match: { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team,
         innings: row.innings, lastSeq: Number(row.last_seq), score: { runs, wickets: Number(row.wickets), legalBalls,
           overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
           runRate: legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0 } },

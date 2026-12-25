@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import Features from './Features.jsx';
@@ -6,14 +6,22 @@ import { applyBall } from './score.js';
 import { applyScorecard } from './scorecard.js';
 import { mergeSummary } from './summary.js';
 import { displayMatch, matchResult } from './match-display.js';
+import { groupOvers } from './overs.js';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
+function OverRow({ over }) {
+  return <div className="over-row"><span className="over-number">Over {over.over}</span><div className="over-balls" aria-label={`Deliveries in over ${over.over}`}>
+    {over.balls.length ? over.balls.map(ball => <span key={ball.seq} className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`} aria-label={`${ball.wicket ? 'Wicket' : `${ball.runs} ${ball.runs === 1 ? 'run' : 'runs'}`}${ball.legal ? '' : ', illegal delivery'}`} title={ball.legal ? undefined : 'Illegal delivery'}>{ball.wicket ? (ball.runs ? `W+${ball.runs}` : 'W') : ball.runs}{ball.legal ? '' : '*'}</span>) : <span className="over-waiting">Waiting for the first ball</span>}
+  </div><strong className="over-total">{over.runs} {over.runs === 1 ? 'run' : 'runs'}</strong></div>;
+}
+
 function App() {
   const [match, setMatch] = useState(null);
   const [balls, setBalls] = useState([]);
+  const [inningsBalls, setInningsBalls] = useState(null);
   const [connection, setConnection] = useState('Connecting');
   const [error, setError] = useState('');
   const [liveEvent, setLiveEvent] = useState(null);
@@ -43,6 +51,7 @@ function App() {
           setMatch(snapshot.match);
           setScorecard(snapshot.scorecard);
           setBalls(snapshot.balls);
+          setInningsBalls(Array.isArray(snapshot.inningsBalls) ? snapshot.inningsBalls : null);
           latest.current = snapshot.match.lastSeq;
           initialized.current = true;
         }
@@ -63,6 +72,7 @@ function App() {
           if (ball.seq <= latest.current) return;
           latest.current = ball.seq;
           setBalls(previous => [...previous, ball].slice(-50));
+          setInningsBalls(previous => previous === null ? null : previous.length && previous.at(-1).innings !== ball.innings ? [ball] : [...previous, ball]);
           setMatch(previous => applyBall(previous, ball));
           setScorecard(previous => previous ? applyScorecard(previous, ball) : previous);
         };
@@ -75,6 +85,7 @@ function App() {
               const saved = JSON.parse(localStorage.getItem('krikbuzz-offline-score') || 'null');
               if (saved?.match && saved?.scorecard && Array.isArray(saved.balls)) {
                 setMatch(saved.match); setScorecard(saved.scorecard); setBalls(saved.balls);
+                setInningsBalls(Array.isArray(saved.inningsBalls) ? saved.inningsBalls : null);
                 latest.current = saved.match.lastSeq; initialized.current = true; setSavedAt(saved.savedAt);
               }
             } catch {}
@@ -89,12 +100,13 @@ function App() {
 
   useEffect(() => {
     if (connection !== 'Live' || !match || !scorecard || match.lastSeq !== scorecard.lastSeq) return;
+    if (inningsBalls?.length && inningsBalls.at(-1).seq !== match.lastSeq) return;
     try {
       const time = new Date().toISOString();
-      localStorage.setItem('krikbuzz-offline-score', JSON.stringify({ match, scorecard, balls, savedAt:time }));
+      localStorage.setItem('krikbuzz-offline-score', JSON.stringify({ match, scorecard, balls, inningsBalls, savedAt:time }));
       setSavedAt(time);
     } catch {}
-  }, [connection, match, scorecard, balls]);
+  }, [connection, match, scorecard, balls, inningsBalls]);
 
   const innings = match?.innings ?? 1;
   const display = displayMatch(innings);
@@ -132,14 +144,13 @@ function App() {
       .then(setPreviousCard).catch(error => { if (error.name !== 'AbortError') setPreviousError(true); });
     return () => controller.abort();
   }, [match?.id, selectedInnings, innings, cardRetry]);
-  const currentBalls = useMemo(() => balls.filter(ball => ball.innings === innings), [balls, innings]);
   const score = match?.score ?? { runs: 0, wickets: 0, overs: '0.0', runRate: 0, legalBalls: 0 };
   const contextCards = matchContext?.forInnings === innings ? matchContext.cards : [];
   const matchTarget = innings % 2 === 0 && contextCards[0] ? contextCards[0].score.runs + 1 : null;
   const chaseEnded = matchTarget !== null && (score.runs >= matchTarget || score.wickets >= 10 || score.legalBalls >= 120);
+  const overGroups = inningsBalls === null ? null : groupOvers(inningsBalls, innings, score.legalBalls, { inningsComplete: score.wickets >= 10 || score.legalBalls >= 120 || chaseEnded });
   const lastResult = innings % 2 === 1 && contextCards.length === 2
     ? matchResult(contextCards[0].score, contextCards[1].score, match.homeTeam, match.awayTeam) : null;
-  const recent = currentBalls.slice(-6);
 
   return <div className="shell">
     <header className="header"><a className="brand" href="/" aria-label="Krikbuzz Live home"><span className="brand-mark">K</span><span>KRIKBUZZ <b>LIVE</b></span></a><span className="header-note">THE MATCH NEVER STOPS</span><span className={`status ${connection === 'Live' ? 'on' : ''}`}><i />{connection}</span></header>
@@ -154,7 +165,12 @@ function App() {
           {matchTarget !== null && <p className="scorecard-note">Target: {matchTarget} runs · {chaseEnded ? matchResult(contextCards[0].score, score, match.homeTeam, match.awayTeam) : `${match.awayTeam} needs ${matchTarget - score.runs} runs`}</p>}
           {lastResult && <p className="scorecard-note">Previous match: {lastResult}.</p>}
           {scorecard?.crease?.strikerName && score.wickets < 10 && <p className="scorecard-note">Next striker: {scorecard.crease.strikerName}{scorecard.lastBowler ? ` · Last bowler: ${scorecard.lastBowler}` : ''}</p>}
-          <div className="last-over"><span>RECENT BALLS</span><div className="bubbles">{recent.length ? recent.map(ball => <span key={ball.seq} className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.wicket ? 'W' : ball.runs}</span>) : <span className="muted">Waiting for the first ball…</span>}</div></div>
+          <div className="overs-panel" aria-label="Over-by-over deliveries">
+            {!overGroups ? <p className="over-waiting">Over details are unavailable from this saved score. Reload when online.</p> : <>
+              {overGroups.current && <section aria-label="Current over"><h3>Current over</h3><OverRow over={overGroups.current}/></section>}
+              <section aria-label="Previous overs"><h3>Previous overs</h3>{overGroups.previous.length ? <div className="previous-overs">{overGroups.previous.map(over => <OverRow key={over.over} over={over}/>)}</div> : <p className="over-waiting">No completed overs yet.</p>}</section>
+            </>}
+          </div>
         </article>
         <section className="scorecard-panel" aria-label="Team scorecards"><div className="section-heading"><div><p className="kicker">THE PLAYERS BEHIND THE SCORE</p><h2>Scorecard <span>↗</span></h2></div><span className="subtle">DEMO MATCH</span></div>
           <div className="team-selector" role="group" aria-label="Choose batting team"><button type="button" aria-pressed={activeSide === 'home'} onClick={() => setSelectedTeam('home')}>{match?.homeTeam || 'Mumbai Meteors'}</button><button type="button" aria-pressed={activeSide === 'away'} onClick={() => setSelectedTeam('away')}>{match?.awayTeam || 'Bengaluru Blazers'}</button></div>

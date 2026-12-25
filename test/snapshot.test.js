@@ -21,6 +21,9 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     assert.equal(body.balls.length, 50);
     assert.equal(body.balls[0].seq, 11);
     assert.equal(body.balls.at(-1).seq, 60);
+    assert.equal(body.inningsBalls.length, 60);
+    assert.equal(body.inningsBalls[0].seq, 1);
+    assert.equal(body.inningsBalls.at(-1).seq, 60);
     assert.equal(body.match.lastSeq, 60);
     assert.equal(body.scorecard.lastSeq, 60);
     assert.equal(body.scorecard.incomplete, true);
