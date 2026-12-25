@@ -16,6 +16,7 @@ import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
+import { PLAYER_NAMES } from '../client/match-display.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -25,6 +26,7 @@ const pool = new Pool(process.env.DATABASE_URL ? { connectionString: process.env
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/matches', createSnapshotRouter({ pool }));
 app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));
@@ -44,7 +46,11 @@ async function history(matchId, since) {
   const { rows } = await pool.query('SELECT * FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq ASC', [matchId, since]);
   return rows.map(ballJson);
 }
-const hub = new LiveHub({ readHistory: history, send });
+async function historyPage(matchId, since) {
+  const { rows } = await pool.query('SELECT * FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq ASC LIMIT 500', [matchId, since]);
+  return rows.map(ballJson);
+}
+const hub = new LiveHub({ readPage: historyPage, send });
 const processCommentary = createCommentaryWorker({ pool, hub });
 const processSummary = createSummaryWorker({ pool, hub });
 app.use('/api/matches', createChatRouter({ pool, secret: process.env.JWT_SECRET, hub }));
@@ -54,7 +60,18 @@ function parseSequence(value) {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
-app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+app.get('/api/health', async (_req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT MAX(created_at) AS latest FROM balls WHERE match_id='demo'");
+    const latest = rows[0].latest;
+    const simulatorEnabled = process.env.DISABLE_SIMULATOR !== '1';
+    const fresh = latest != null && Date.now() - new Date(latest).getTime() < 15000;
+    const healthy = !simulatorEnabled || fresh;
+    res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', database: 'connected', simulator: !simulatorEnabled ? 'disabled' : fresh ? 'active' : 'waiting', latestDelivery: latest });
+  } catch {
+    res.status(503).json({ status: 'unavailable', database: 'unavailable' });
+  }
+});
 app.get('/api/matches', async (_req, res, next) => {
   try {
     // One SQL statement observes the innings, totals and replay cursor at the
@@ -137,28 +154,36 @@ async function simulateBall(matchId = 'demo') {
     if (!match) throw Object.assign(new Error('Match not found'), { code: 'MATCH_NOT_FOUND' });
     const all = (await client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings])).rows;
     const score = summarizeBalls(all);
+    let firstInnings = match.innings % 2 === 0
+      ? (await client.query('SELECT COALESCE(SUM(runs),0)::int AS runs FROM balls WHERE match_id=$1 AND innings=$2', [matchId, match.innings - 1])).rows[0].runs
+      : null;
     let innings = match.innings;
     let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
-    if (score.legalBalls >= 120 || score.wickets >= 10) {
+    if (score.legalBalls >= 120 || score.wickets >= 10 || (firstInnings !== null && score.runs > firstInnings)) {
       await client.query('INSERT INTO innings_summaries(match_id,innings) VALUES ($1,$2) ON CONFLICT (match_id,innings) DO NOTHING', [matchId, innings]);
       innings += 1;
+      // When the next ball starts a chase, the just-completed innings is
+      // the target even though the match row still held the previous innings.
+      firstInnings = innings % 2 === 0 ? score.runs : null;
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
     const ball = makeDelivery();
     const battingTeam = innings % 2 === 1 ? match.home_team : match.away_team;
-    const names = ['Aarav Shah','Rohan Mehta','Dev Kapoor','Karan Rao','Ishan Malhotra','Arjun Sen','Vikram Nair','Kabir Joshi','Neil Desai','Samir Bhat','Aditya Roy'];
-    const batter = `${battingTeam} · ${names[batting.striker - 1]}`;
+    const batter = `${battingTeam} · ${PLAYER_NAMES[batting.striker - 1]}`;
     const legalBallsBefore = innings === match.innings ? score.legalBalls : 0;
     const bowlingTeam = innings % 2 === 1 ? match.away_team : match.home_team;
-    const bowler = `${bowlingTeam} · ${names[6 + Math.floor(legalBallsBefore / 6) % 5]}`;
+    const bowler = `${bowlingTeam} · ${PLAYER_NAMES[6 + Math.floor(legalBallsBefore / 6) % 5]}`;
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
     const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
-    const scoredOver = innings === match.innings ? completedOver(score.legalBalls, score.wickets, ball) : null;
+    const currentRuns = innings === match.innings ? score.runs : 0;
+    const currentWickets = innings === match.innings ? score.wickets : 0;
+    const chaseWon = firstInnings !== null && currentRuns + ball.runs > firstInnings;
+    const scoredOver = completedOver(legalBallsBefore, currentWickets, ball, chaseWon);
     if (scoredOver !== null) {
-      const bucket = runBucket(runsInCurrentOver([...all, ball]));
+      const bucket = runBucket(runsInCurrentOver(innings === match.innings ? [...all, ball] : [ball]));
       await scoreCompletedOver(client, matchId, innings, scoredOver, bucket);
     }
     await client.query('COMMIT');

@@ -5,6 +5,7 @@ import Features from './Features.jsx';
 import { applyBall } from './score.js';
 import { applyScorecard } from './scorecard.js';
 import { mergeSummary } from './summary.js';
+import { displayMatch, matchResult } from './match-display.js';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -24,6 +25,7 @@ function App() {
   const [previousError, setPreviousError] = useState(false);
   const [cardRetry, setCardRetry] = useState(0);
   const [savedAt, setSavedAt] = useState(null);
+  const [matchContext, setMatchContext] = useState(null);
   const latest = useRef(0);
   const initialized = useRef(false);
 
@@ -95,6 +97,19 @@ function App() {
   }, [connection, match, scorecard, balls]);
 
   const innings = match?.innings ?? 1;
+  const display = displayMatch(innings);
+  useEffect(() => {
+    if (!match) return;
+    let cancelled = false;
+    const requested = innings % 2 === 0 ? [innings - 1] : innings > 2 ? [innings - 2, innings - 1] : [];
+    if (!requested.length) { setMatchContext(null); return; }
+    Promise.all(requested.map(number => fetch(`/api/matches/demo/scorecard?innings=${number}`).then(response => {
+      if (!response.ok) throw new Error('Match context unavailable');
+      return response.json();
+    }))).then(cards => { if (!cancelled) setMatchContext({ forInnings:innings, cards }); })
+      .catch(() => { if (!cancelled) setMatchContext(null); });
+    return () => { cancelled = true; };
+  }, [match?.id, innings, connection]);
   useEffect(() => {
     if (!match) return;
     let cancelled = false;
@@ -104,7 +119,7 @@ function App() {
   }, [match?.innings, connection]);
   const battingSide = innings % 2 === 1 ? 'home' : 'away';
   const activeSide = selectedTeam ?? battingSide;
-  const selectedInnings = activeSide === battingSide ? innings : innings - 1;
+  const selectedInnings = activeSide === battingSide ? innings : innings % 2 === 0 ? innings - 1 : 0;
   const visibleCard = selectedInnings === innings ? scorecard : previousCard?.innings === selectedInnings ? previousCard : null;
   const selectedName = activeSide === 'home' ? match?.homeTeam : match?.awayTeam;
   const bowlingName = activeSide === 'home' ? match?.awayTeam : match?.homeTeam;
@@ -119,31 +134,39 @@ function App() {
   }, [match?.id, selectedInnings, innings, cardRetry]);
   const currentBalls = useMemo(() => balls.filter(ball => ball.innings === innings), [balls, innings]);
   const score = match?.score ?? { runs: 0, wickets: 0, overs: '0.0', runRate: 0, legalBalls: 0 };
+  const contextCards = matchContext?.forInnings === innings ? matchContext.cards : [];
+  const matchTarget = innings % 2 === 0 && contextCards[0] ? contextCards[0].score.runs + 1 : null;
+  const chaseEnded = matchTarget !== null && (score.runs >= matchTarget || score.wickets >= 10 || score.legalBalls >= 120);
+  const lastResult = innings % 2 === 1 && contextCards.length === 2
+    ? matchResult(contextCards[0].score, contextCards[1].score, match.homeTeam, match.awayTeam) : null;
   const recent = currentBalls.slice(-6);
 
   return <div className="shell">
     <header className="header"><a className="brand" href="/" aria-label="Krikbuzz Live home"><span className="brand-mark">K</span><span>KRIKBUZZ <b>LIVE</b></span></a><span className="header-note">THE MATCH NEVER STOPS</span><span className={`status ${connection === 'Live' ? 'on' : ''}`}><i />{connection}</span></header>
     <main>
-      <div className="eyebrow"><span className="dot" /> LIVE MATCH CENTRE <span className="eyebrow-end">DEMO MATCH / 01</span></div>
+      <div className="eyebrow"><span className="dot" /> LIVE MATCH CENTRE <span className="eyebrow-end">DEMO MATCH / {display.match}</span></div>
       <div className="intro"><div><p className="kicker">EVERY BALL. EVERY MOMENT.</p><h1>Cricket, <em>as it happens.</em></h1><p>Your front-row seat to the match, one delivery at a time.</p></div><div className="match-label">THE LIVE<br/><strong>EXPERIENCE <span>↗</span></strong></div></div>
       {error && <p className="error" role="alert">{error} {savedAt ? `Showing saved score from ${new Date(savedAt).toLocaleString()}. ` : ''}Retrying automatically.</p>}
       {!match ? <p className="loading-card" role="status">{error ? 'No saved score is available. Reconnecting to the match…' : 'Loading the match…'}</p> : <div className="layout"><section className="main-column" aria-label="Match score and ball feed">
-        <article className="score-card"><div className="card-top"><span><i className="dot" /> {connection === 'Live' ? 'LIVE NOW' : 'LAST AVAILABLE SCORE'} <span className="separator">/</span> DEMO MATCH</span><span>INNINGS {innings}</span></div>
+        <article className="score-card"><div className="card-top"><span><i className="dot" /> {connection === 'Live' ? 'LIVE NOW' : 'LAST AVAILABLE SCORE'} <span className="separator">/</span> DEMO MATCH {display.match}</span><span>INNINGS {display.innings}</span></div>
           <div className="teams"><div className="team"><span className="crest orange">M</span><div><h2>{match?.homeTeam || 'Mumbai Meteors'}</h2><p>HOME TEAM</p></div></div><span className="versus">VS</span><div className="team away"><div><h2>{match?.awayTeam || 'Bengaluru Blazers'}</h2><p>AWAY TEAM</p></div><span className="crest blue">B</span></div></div>
           <div className="score-row"><div><p className="label">CURRENT SCORE</p><strong className="score">{score.runs}<span> / {score.wickets}</span></strong></div><div className="score-meta"><div><p className="label">OVERS</p><strong>{score.overs}</strong></div><div><p className="label">RUN RATE</p><strong>{Number(score.runRate).toFixed(2)}</strong></div></div></div>
+          {matchTarget !== null && <p className="scorecard-note">Target: {matchTarget} runs · {chaseEnded ? matchResult(contextCards[0].score, score, match.homeTeam, match.awayTeam) : `${match.awayTeam} needs ${matchTarget - score.runs} runs`}</p>}
+          {lastResult && <p className="scorecard-note">Previous match: {lastResult}.</p>}
+          {scorecard?.crease?.strikerName && score.wickets < 10 && <p className="scorecard-note">Next striker: {scorecard.crease.strikerName}{scorecard.lastBowler ? ` · Last bowler: ${scorecard.lastBowler}` : ''}</p>}
           <div className="last-over"><span>RECENT BALLS</span><div className="bubbles">{recent.length ? recent.map(ball => <span key={ball.seq} className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.wicket ? 'W' : ball.runs}</span>) : <span className="muted">Waiting for the first ball…</span>}</div></div>
         </article>
         <section className="scorecard-panel" aria-label="Team scorecards"><div className="section-heading"><div><p className="kicker">THE PLAYERS BEHIND THE SCORE</p><h2>Scorecard <span>↗</span></h2></div><span className="subtle">DEMO MATCH</span></div>
           <div className="team-selector" role="group" aria-label="Choose batting team"><button type="button" aria-pressed={activeSide === 'home'} onClick={() => setSelectedTeam('home')}>{match?.homeTeam || 'Mumbai Meteors'}</button><button type="button" aria-pressed={activeSide === 'away'} onClick={() => setSelectedTeam('away')}>{match?.awayTeam || 'Bengaluru Blazers'}</button></div>
           {selectedInnings < 1 ? <p className="empty">{selectedName} has not batted yet.</p> : previousError && selectedInnings !== innings ? <p className="empty" role="alert">Could not load this scorecard. <button type="button" className="text-button" onClick={() => setCardRetry(n => n + 1)}>Try again</button></p> : !visibleCard || visibleCard.innings !== selectedInnings ? <p className="empty">Loading scorecard…</p> : <>
-          <p className="scorecard-note">Innings {selectedInnings} · {selectedInnings === innings ? (connection === 'Live' ? 'Live' : 'Last available') : 'Completed'} · {selectedName} batting</p>
+          <p className="scorecard-note">Match {displayMatch(selectedInnings).match} · Innings {displayMatch(selectedInnings).innings} · {selectedInnings === innings ? (connection === 'Live' ? 'Live' : 'Last available') : 'Completed'} · {selectedName} batting</p>
           <p className="team-total">{selectedName} <strong>{(selectedInnings === innings ? score : visibleCard.score).runs} / {(selectedInnings === innings ? score : visibleCard.score).wickets}</strong> <span>({(selectedInnings === innings ? score : visibleCard.score).overs} overs)</span></p>
           {visibleCard.incomplete && <p className="scorecard-note">Some earlier deliveries lack player details. Figures below include only recorded deliveries and may be incomplete.</p>}
           <div className="table-wrap"><table><caption>{selectedName} batting</caption><thead><tr><th scope="col">Batter</th><th scope="col">Status</th><th scope="col">R</th><th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th></tr></thead><tbody>{visibleCard.batters.map(p => <tr key={p.name}><th scope="row">{p.name}</th><td>{p.out ? 'Out' : visibleCard.incomplete ? '—' : 'Not out'}</td><td>{p.runs}</td><td>{p.balls}</td><td>{p.fours}</td><td>{p.sixes}</td><td>{p.balls ? (p.runs * 100 / p.balls).toFixed(1) : '0.0'}</td></tr>)}</tbody></table>{!visibleCard.batters.length && <p className="empty">No recorded batter details yet.</p>}</div>
           <div className="table-wrap"><table><caption>{bowlingName} bowling</caption><thead><tr><th scope="col">Bowler</th><th scope="col">O</th><th scope="col">R</th><th scope="col">W</th><th scope="col">Econ</th></tr></thead><tbody>{visibleCard.bowlers.map(p => <tr key={p.name}><th scope="row">{p.name}</th><td>{Math.floor(p.balls / 6)}.{p.balls % 6}</td><td>{p.runs}</td><td>{p.wickets}</td><td>{p.balls ? (p.runs * 6 / p.balls).toFixed(2) : '0.00'}</td></tr>)}</tbody></table></div><p className="scorecard-note">Players and deliveries are simulated. Each team shows its most recent innings.</p></>}</section>
-        <section className="feed"><div className="section-heading"><div><p className="kicker">THE ACTION, AS IT UNFOLDS</p><h2>Ball-by-ball <span>↗</span></h2></div><span className="subtle">LATEST FIRST</span></div><div aria-live="polite" className="feed-list">{[...balls].reverse().slice(0, 12).map(ball => <div className="feed-row" key={ball.seq}><span className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.wicket ? 'W' : ball.runs}</span><div><strong>{ball.wicket ? 'Wicket!' : ball.runs === 0 ? 'Dot ball' : `${ball.runs} ${ball.runs === 1 ? 'run' : 'runs'}`}</strong><p>Innings {ball.innings} · delivery #{ball.seq}</p><p>{commentary[ball.seq] || 'Commentary not available yet.'}</p></div><span className="feed-time">{new Date(ball.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>)}{!balls.length && <p className="empty">The live feed will appear when the first delivery arrives.</p>}</div></section>
-      </section><aside className="side-column"><Features innings={innings} legalBalls={score.legalBalls} wickets={score.wickets} lastSeq={match?.lastSeq ?? 0} liveEvent={liveEvent} connection={connection} /><section className="summary-card"><p className="kicker">THREE MOMENTS THAT MATTERED</p><h2>Innings highlights</h2>{!summary ? <p>Highlights will appear after an innings ends.</p> : !summary.highlights ? <p>Preparing highlights for innings {summary.innings}…</p> : <><p>Innings {summary.innings} · AI-selected from match data</p><ol>{summary.highlights.map((line, index) => <li key={index}>{line}</li>)}</ol></>}</section><div className="note"><span>✳</span><div><strong>ALWAYS IN THE GAME</strong><p>If you lose connection, the feed catches up using delivery sequence numbers.</p></div></div></aside></div>}
-    </main><footer>KR<span>✳</span>KB UZZ LIVE <span>MADE FOR THE MOMENTS THAT MATTER.</span><span>DEMO PROJECT · IN PROGRESS</span></footer>
+        <section className="feed"><div className="section-heading"><div><p className="kicker">THE ACTION, AS IT UNFOLDS</p><h2>Ball-by-ball <span>↗</span></h2></div><span className="subtle">LATEST FIRST</span></div><div aria-live="polite" className="feed-list">{[...balls].reverse().slice(0, 12).map(ball => <div className="feed-row" key={ball.seq}><span className={`bubble ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.wicket ? 'W' : ball.runs}</span><div><strong>{ball.wicket ? 'Wicket!' : ball.runs === 0 ? 'Dot ball' : `${ball.runs} ${ball.runs === 1 ? 'run' : 'runs'}`}</strong><p>Match {displayMatch(ball.innings).match} · Innings {displayMatch(ball.innings).innings} · delivery #{ball.seq}</p>{(ball.bowler || ball.batter) && <p>{ball.bowler || "Unknown bowler"} to {ball.batter || "unknown batter"}</p>}<p>{commentary[ball.seq] || 'Commentary not available yet.'}</p></div><span className="feed-time">{new Date(ball.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>)}{!balls.length && <p className="empty">The live feed will appear when the first delivery arrives.</p>}</div></section>
+      </section><aside className="side-column"><Features innings={innings} legalBalls={score.legalBalls} wickets={score.wickets} matchTarget={matchTarget} currentRuns={score.runs} lastSeq={match?.lastSeq ?? 0} liveEvent={liveEvent} connection={connection} /><section className="summary-card"><p className="kicker">THREE MOMENTS THAT MATTERED</p><h2>Innings highlights</h2>{!summary ? <p>Highlights will appear after an innings ends.</p> : !summary.highlights ? <p>Preparing highlights for match {displayMatch(summary.innings).match}, innings {displayMatch(summary.innings).innings}…</p> : <><p>Match {displayMatch(summary.innings).match} · Innings {displayMatch(summary.innings).innings} · AI-selected from match data</p><ol>{summary.highlights.map((line, index) => <li key={index}>{line}</li>)}</ol></>}</section><div className="note"><span>✳</span><div><strong>ALWAYS IN THE GAME</strong><p>If you lose connection, the feed catches up using delivery sequence numbers.</p></div></div></aside></div>}
+    </main><footer>KR<span>✳</span>KB UZZ LIVE <span>MADE FOR THE MOMENTS THAT MATTER.</span><span>SIMULATED DEMO</span></footer>
   </div>;
 }
 

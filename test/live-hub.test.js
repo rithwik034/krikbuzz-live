@@ -20,6 +20,25 @@ test('replay merges deliveries that arrive during the database query in order', 
   assert.deepEqual(client.received, [6, 7, 8, 9]);
 });
 
+test('paged replay catches up in order while live deliveries arrive', async () => {
+  const cursors = [];
+  let hub;
+  hub = new LiveHub({ readPage: async (_id, since) => {
+    cursors.push(since);
+    if (since === 0) {
+      hub.publish(ball(1002));
+      return Array.from({ length: 500 }, (_, i) => ball(i + 1));
+    }
+    if (since === 500) return Array.from({ length: 500 }, (_, i) => ball(i + 501));
+    return [ball(1001), ball(1002)];
+  }, send });
+  const fan = socket();
+  await hub.subscribe(fan, 'demo', 0);
+  hub.publish(ball(1003));
+  assert.deepEqual(cursors, [0, 500, 1000]);
+  assert.deepEqual(fan.received, Array.from({ length: 1003 }, (_, i) => i + 1));
+});
+
 test('fans only receive their match and are removed on disconnect', async () => {
   const hub = new LiveHub({ readHistory: async () => [], send });
   const a = socket(), b = socket();

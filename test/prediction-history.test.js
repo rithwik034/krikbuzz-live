@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { PGlite } from '@electric-sql/pglite';
+import { createPredictionRouter, scoreCompletedOver } from '../server/predictions.js';
+import { completedOver, runBucket } from '../server/cricket.js';
+
+test('private prediction history updates when a chase wins mid-over', { timeout: 30000 }, async t => {
+  const db = new PGlite(); await db.waitReady; t.after(() => db.close());
+  await db.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'));
+  const query = async (sql, params) => { const r = await db.query(sql, params); return { ...r, rowCount: r.rows.length || r.affectedRows || 0 }; };
+  const pool = { query, connect: async () => ({ query, release() {} }) };
+  const secret = 'test-only-secret-that-is-at-least-32-characters';
+  const users = await query("INSERT INTO users(email,password_hash,name) VALUES ('first@example.com','hash','First'),('second@example.com','hash','Second') RETURNING id");
+  const tokens = users.rows.map(user => jwt.sign({ sub: String(user.id) }, secret, { algorithm:'HS256' }));
+  await query("UPDATE matches SET innings=2 WHERE id='demo'");
+  await query("INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ('demo',1,1,1,false,true)");
+  const app = express(); app.use(express.json()); app.use('/api/matches', createPredictionRouter({ pool, secret }));
+  app.use((error, _req, res, _next) => { console.error(error); res.status(500).end(); });
+  const server = app.listen(0, '127.0.0.1'); t.after(() => new Promise(resolve => server.close(resolve))); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/matches/demo/predictions`;
+  const request = (token, body) => fetch(base, { method: body ? 'POST' : 'GET', headers: { ...(token ? { authorization:`Bearer ${token}` } : {}), ...(body ? { 'content-type':'application/json' } : {}) }, ...(body ? { body:JSON.stringify(body) } : {}) });
+  assert.equal((await request(null)).status, 401);
+  assert.equal((await request(tokens[0], { innings:2, over:1, bucket:'0-5' })).status, 201);
+  assert.deepEqual((await (await request(tokens[1])).json()).predictions, []);
+  const ball = { runs:4, wicket:false, legal:true };
+  await query("INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ('demo',2,2,4,false,true)");
+  const completed = completedOver(0, 0, ball, true);
+  assert.equal(completed, 1);
+  await scoreCompletedOver({ query }, 'demo', 2, completed, runBucket(ball.runs));
+  const history = (await (await request(tokens[0])).json()).predictions;
+  assert.deepEqual(history.map(({ innings, over, bucket, points }) => ({ innings, over, bucket, points })), [{ innings:2, over:1, bucket:'0-5', points:10 }]);
+  assert.equal((await request(tokens[1], { innings:2, over:2, bucket:'6-10' })).status, 409);
+  assert.equal((await request(tokens[1], { innings:3, over:1, bucket:'6-10' })).status, 201);
+});

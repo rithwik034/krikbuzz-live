@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { rateLimit } from './rate-limit.js';
 
 const userJson = row => ({ id: Number(row.id), email: row.email, name: row.name, role: row.role });
 const validEmail = email => typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -18,6 +19,7 @@ export function createAuthRouter({ pool, secret }) {
     if (!validSecret(secret)) return res.status(503).json({ error: 'Authentication is not configured' });
     next();
   });
+  router.use(rateLimit({ limit: 20, globalLimit: 100, windowMs: 5 * 60 * 1000 }));
   router.post('/signup', async (req, res, next) => {
     try {
       const { email, password, name } = req.body || {};

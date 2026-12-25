@@ -1,8 +1,9 @@
 // Each connection subscribes before history is read. New deliveries are buffered
 // during that read, then merged in sequence order without duplicates.
 export class LiveHub {
-  constructor({ readHistory, send }) {
+  constructor({ readHistory, readPage, send }) {
     this.readHistory = readHistory;
+    this.readPage = readPage;
     this.send = send;
     this.clients = new Set();
   }
@@ -14,9 +15,20 @@ export class LiveHub {
     socket.once('close', remove);
     socket.on('error', remove);
     try {
-      const replay = await this.readHistory(matchId, lastSeq);
-      if (client.closed) return;
-      for (const ball of [...replay, ...client.pending].sort((a, b) => a.seq - b.seq)) {
+      // Read bounded pages while new deliveries are buffered. This keeps a long
+      // offline history from being materialized as one array per connection.
+      let replay;
+      do {
+        replay = this.readPage ? await this.readPage(matchId, client.lastSeq) : await this.readHistory(matchId, lastSeq);
+        if (client.closed) return;
+        for (const ball of replay) {
+          if (ball.seq > client.lastSeq) {
+            this.send(socket, ball);
+            client.lastSeq = ball.seq;
+          }
+        }
+      } while (this.readPage && replay.length === 500 && !client.closed);
+      for (const ball of client.pending.sort((a, b) => a.seq - b.seq)) {
         if (ball.seq > client.lastSeq) {
           this.send(socket, ball);
           client.lastSeq = ball.seq;

@@ -49,4 +49,8 @@ test('signup and login hash passwords and enforce roles from stored users', { ti
   assert.equal(response.status, 403);
   response = await fetch(base + '/admin', { headers: { authorization: 'Bearer invalid' } });
   assert.equal(response.status, 401);
+  for (let i = 0; i < 16; i++) assert.equal((await post('/api/auth/login', {})).status, 400);
+  response = await post('/api/auth/login', {});
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get('retry-after')) > 0);
 });

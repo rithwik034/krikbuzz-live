@@ -1,5 +1,7 @@
+import { advanceCrease } from './match-display.js';
+
 export function emptyScorecard(innings, lastSeq = 0) {
-  return { innings, lastSeq, batters: [], bowlers: [], incomplete: false };
+  return { innings, lastSeq, batters: [], bowlers: [], incomplete: false, legalBalls: 0, crease: null, lastBowler: null };
 }
 
 // The simulator currently emits legal balls, no extras, and only striker wickets.
@@ -22,6 +24,10 @@ export function applyScorecard(card, ball) {
     if (!player) { player = { name:ball.bowler, runs:0, balls:0, wickets:0 }; bowlers.push(player); }
     player.runs += ball.runs; if (ball.legal) player.balls++; if (ball.wicket) player.wickets++;
   }
+  const incomplete = base.incomplete || !ball.batter || ball.batterRuns == null || !ball.bowler;
+  const legalBallsBefore = base.legalBalls ?? bowlers.reduce((total, player) => total + player.balls, 0) - (ball.legal && ball.bowler ? 1 : 0);
   return { ...base, lastSeq:ball.seq, batters, bowlers,
-    incomplete:base.incomplete || !ball.batter || ball.batterRuns == null || !ball.bowler };
+    legalBalls:legalBallsBefore + (ball.legal ? 1 : 0),
+    crease:incomplete ? null : advanceCrease(base.crease, ball, legalBallsBefore),
+    lastBowler:ball.bowler || null, incomplete };
 }

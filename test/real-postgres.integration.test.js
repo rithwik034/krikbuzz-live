@@ -13,6 +13,7 @@ import { scoreCompletedOver } from '../server/predictions.js';
 test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay', { skip: process.env.RUN_POSTGRES_TESTS !== '1', timeout: 30000 }, async t => {
   const pool = new pg.Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
   const matchId = `test-${randomUUID()}`;
+  const zeroMatchId = `test-${randomUUID()}`;
   const email = `test-${randomUUID()}@example.invalid`;
   const adminEmail = `admin-test-${randomUUID()}@example.invalid`;
   const password = randomUUID();
@@ -29,6 +30,11 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
     await pool.query('DELETE FROM innings_summaries WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM balls WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM matches WHERE id=$1', [matchId]);
+    await pool.query('DELETE FROM predictions WHERE match_id=$1', [zeroMatchId]);
+    await pool.query('DELETE FROM ball_commentary WHERE match_id=$1', [zeroMatchId]);
+    await pool.query('DELETE FROM innings_summaries WHERE match_id=$1', [zeroMatchId]);
+    await pool.query('DELETE FROM balls WHERE match_id=$1', [zeroMatchId]);
+    await pool.query('DELETE FROM matches WHERE id=$1', [zeroMatchId]);
     if (userId) await pool.query('DELETE FROM users WHERE id=$1 AND email=$2', [userId, email]);
     await pool.query('DELETE FROM users WHERE email=$1 AND role=$2', [adminEmail, 'admin']);
     await pool.end();
@@ -124,6 +130,26 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   assert.equal((await response.json()).ball.innings, 2);
   response = await post(`/api/matches/${matchId}/predictions`, { innings:2, over:1, bucket:'6-10' }, session.token);
   assert.equal(response.status, 409);
+  // Exercise the real simulator transaction when a zero-run first innings is
+  // followed by a chase-winning first delivery. Retry only a dot/wicket ball.
+  await pool.query('INSERT INTO matches(id,home_team,away_team) VALUES ($1,$2,$3)', [zeroMatchId, 'Test A', 'Test B']);
+  await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(1,120) n', [zeroMatchId]);
+  response = await post(`/api/matches/${zeroMatchId}/predictions`, { innings:2, over:1, bucket:'0-5' }, session.token);
+  assert.equal(response.status, 201);
+  let winningBall;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    response = await post(`/api/matches/${zeroMatchId}/simulate`, {}, session.token);
+    assert.equal(response.status, 201);
+    const delivery = (await response.json()).ball;
+    assert.equal(delivery.innings, 2);
+    if (delivery.runs > 0) { winningBall = delivery; break; }
+    await pool.query('DELETE FROM ball_commentary WHERE match_id=$1 AND seq=121', [zeroMatchId]);
+    await pool.query('DELETE FROM balls WHERE match_id=$1 AND seq=121', [zeroMatchId]);
+    await pool.query('UPDATE matches SET innings=1,striker_index=1,nonstriker_index=2,next_batter_index=3 WHERE id=$1', [zeroMatchId]);
+  }
+  assert.ok(winningBall, 'Could not generate a scoring first chase delivery after 20 attempts');
+  const firstOver = await pool.query('SELECT points FROM predictions WHERE match_id=$1 AND innings=2 AND over_number=1', [zeroMatchId]);
+  assert.equal(firstOver.rows[0].points, winningBall.runs <= 5 ? 10 : 3, 'First-ball winning chase must score its prediction');
   response = await fetch(`${base}/api/matches/${matchId}/summary`);
   assert.deepEqual((await response.json()).summary, { innings:1, highlights:null });
   response = await post('/api/matches/missing-match/simulate', {}, session.token); assert.equal(response.status, 404);

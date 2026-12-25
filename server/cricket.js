@@ -57,10 +57,10 @@ export function predictionPoints(predicted, actual) {
 }
 
 // An innings ending all out also ends its partial final over.
-export function completedOver(legalBallsBefore, wicketsBefore, ball) {
+export function completedOver(legalBallsBefore, wicketsBefore, ball, chaseWon = false) {
   const overEnded = ball.legal && (legalBallsBefore + 1) % 6 === 0;
   const inningsEnded = ball.wicket && wicketsBefore + 1 >= 10;
-  return overEnded || inningsEnded ? Math.floor(legalBallsBefore / 6) + 1 : null;
+  return overEnded || inningsEnded || chaseWon ? Math.floor(legalBallsBefore / 6) + 1 : null;
 }
 
 export function runsInCurrentOver(balls) {

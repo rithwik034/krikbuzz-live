@@ -1,8 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerFromScore, classifyQuestion, generateCommentary } from '../server/ai.js';
+import { answerFromScore, answerNamedBatter, classifyQuestion, generateCommentary } from '../server/ai.js';
 
 const reply = value => async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(value) } }] }) });
+test('named batter answers are computed from recorded deliveries and reject ambiguity', () => {
+  const rows = [
+    { batter_name:'Mumbai · Aarav Shah', batter_runs:4, legal:true },
+    { batter_name:'Mumbai · Aarav Shah', batter_runs:6, legal:true },
+    { batter_name:'Mumbai · Dev Kapoor', batter_runs:1, legal:true },
+  ];
+  assert.match(answerNamedBatter('How many runs did Aarav score?', rows), /Aarav Shah has 10 runs from 2 balls, with 1 four and 1 six/);
+  assert.match(answerNamedBatter("What is Aarav Shah's strike rate?", rows), /strike rate 500\.00/);
+  assert.match(answerNamedBatter('Show me the score of Dev', rows), /Dev Kapoor has 1 run from 1 ball/);
+  assert.match(answerNamedBatter('How many runs did Unknown score?', rows), /cannot find/i);
+  assert.match(answerNamedBatter('How many runs did Aarav score?', [...rows, { batter_name:null, batter_runs:null }]), /lack batter data/);
+  assert.match(answerNamedBatter('How many runs did Aarav score?', [...rows, { batter_name:'Mumbai · Aarav Rao', batter_runs:0, legal:true }]), /more than one/i);
+  assert.equal(answerNamedBatter('How many runs did Aarav score in the last match?', rows), null);
+  assert.equal(answerNamedBatter('How many wickets did Kabir take?', rows), null);
+});
 test('questions produce only server-calculated stats or an explicit refusal', async () => {
   const score = { runs: 24, wickets: 2, overs: '3.4', runRate: 6.55 };
   const intent = await classifyQuestion('What is the score?', { apiKey: 'test', fetchFn: reply({ intent: 'score' }) });

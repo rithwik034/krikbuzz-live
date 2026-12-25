@@ -1,5 +1,6 @@
 import express from 'express';
 import { summarizeBalls, topScorers } from './cricket.js';
+import { rateLimit } from './rate-limit.js';
 
 async function groqJson(system, content, { apiKey = process.env.GROQ_API_KEY, fetchFn = fetch } = {}) {
   if (!apiKey) throw new Error('AI_UNAVAILABLE');
@@ -64,6 +65,41 @@ export function answerFromScore(intent, score, batting = { status: 'empty', lead
   }
 }
 
+// Only answer supported whole-sentence requests and derive every number from
+// stored deliveries. Partial names must identify exactly one recorded batter.
+export function answerNamedBatter(question, balls) {
+  const q = question.trim().toLowerCase().replace(/[’]/g, "'").replace(/[?.!]+$/g, '').replace(/\s+/g, ' ');
+  if (/\b(previous|last|past|yesterday|history|historical|all.time|season|tournament|career|record|ever|world|match \d+|innings \d+)\b/.test(q)) return null;
+  const scope = '(?: (?:in|for|of) (?:the )?(?:current|this) innings)?';
+  const rules = [
+    [new RegExp(`^how many (runs|balls|fours|sixes) (?:did|has) (.+?) (?:score|scored|face|faced|hit|made|make)${scope}$`), m => [m[2], m[1]]],
+    [new RegExp(`^(?:what is|what's|show me|tell me) (.+?)'s (score|runs|balls|fours|sixes|strike rate|batting figures|batting stats)${scope}$`), m => [m[1], m[2]]],
+    [new RegExp(`^(?:what is|what's|show me|tell me) (?:the )?(score|runs|balls|fours|sixes|strike rate|batting figures|batting stats) (?:of|for) (.+?)${scope}$`), m => [m[2], m[1]]],
+  ];
+  let name, stat;
+  for (const [pattern, extract] of rules) { const match = q.match(pattern); if (match) { [name, stat] = extract(match); break; } }
+  if (!name) return null;
+  name = name.replace(/^(?:the )?(?:batter|batsman|batswoman|player) /, '');
+  if (!balls.length) return 'No batter scores have been recorded in the current innings yet.';
+  if (balls.some(ball => !ball.batter_name || ball.batter_runs == null)) return 'I cannot determine that batter’s figures because some deliveries lack batter data.';
+  const names = [...new Set(balls.map(ball => ball.batter_name))];
+  const matches = names.filter(full => {
+    const lower = full.toLowerCase();
+    const player = lower.split('·').at(-1).trim();
+    return name === lower || name === player || player.split(/\s+/).includes(name);
+  });
+  if (matches.length !== 1) return matches.length ? 'More than one batter matches that name. Please provide the full name.' : 'I cannot find that batter in the current innings.';
+  const deliveries = balls.filter(ball => ball.batter_name === matches[0]);
+  if (deliveries.some(ball => !ball.legal)) return 'I cannot determine complete batter figures because this innings contains an illegal delivery without enough detail.';
+  const runs = deliveries.reduce((n, ball) => n + Number(ball.batter_runs), 0);
+  const faced = deliveries.filter(ball => ball.legal).length;
+  const fours = deliveries.filter(ball => Number(ball.batter_runs) === 4).length;
+  const sixes = deliveries.filter(ball => Number(ball.batter_runs) === 6).length;
+  const rate = faced ? (runs * 100 / faced).toFixed(2) : '0.00';
+  const plural = (n, singular) => `${n} ${singular}${n === 1 ? '' : 's'}`;
+  return `${matches[0]} has ${plural(runs, 'run')} from ${plural(faced, 'ball')}, with ${plural(fours, 'four')} and ${plural(sixes, 'six')} (strike rate ${rate}) in the current innings.`;
+}
+
 // Constrained grammar avoids unsupported cricket claims, including directions,
 // shots, dismissal methods and whether a four was a boundary or overthrows.
 export function isGroundedCommentary(ball, line) {
@@ -98,13 +134,15 @@ export async function selectSummaryHighlights(candidates, options) {
 
 export function createAskRouter({ pool, classify = classifyQuestion }) {
   const router = express.Router();
-  router.post('/:id/ask', async (req, res, next) => {
+  router.post('/:id/ask', rateLimit({ limit: 20, globalLimit: 40, windowMs: 60 * 1000 }), rateLimit({ limit: 500, globalLimit: 1000, windowMs: 24 * 60 * 60 * 1000 }), async (req, res, next) => {
     const question = req.body?.question;
     if (typeof question !== 'string' || !question.trim() || question.length > 500) return res.status(400).json({ error: 'Question must contain 1–500 characters' });
     try {
       const match = await pool.query('SELECT innings FROM matches WHERE id=$1', [req.params.id]);
       if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
       const { rows } = await pool.query('SELECT runs,wicket,legal,batter_name,batter_runs,bowler_name FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [req.params.id, match.rows[0].innings]);
+      const namedAnswer = answerNamedBatter(question, rows);
+      if (namedAnswer) return res.json({ answer: namedAnswer });
       let intent;
       try { intent = await classify(question.trim()); } catch { return res.status(503).json({ error: 'Match assistant is temporarily unavailable' }); }
       return res.json({ answer: answerFromScore(intent, summarizeBalls(rows), topScorers(rows)) });

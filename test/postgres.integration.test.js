@@ -85,4 +85,10 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   await query('UPDATE balls SET batter_name=$1,batter_runs=$2,bowler_name=$3 WHERE match_id=$4 AND seq=$5', ['Test Batter 1', 1, 'Test Bowler', 'demo', 1]);
   response = await post('/api/matches/demo/ask', { question: 'Who is top scorer?' });
   assert.match((await response.json()).answer, /Test Batter 1 with 1 runs/);
+  response = await post('/api/matches/demo/ask', { question: 'How many runs did Test Batter 1 score?' });
+  assert.match((await response.json()).answer, /Test Batter 1 has 1 run from 1 ball/);
+  for (let i = 0; i < 16; i++) assert.equal((await post('/api/matches/demo/ask', { question: 'What is the score?' })).status, 200);
+  response = await post('/api/matches/demo/ask', { question: 'What is the score?' });
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get('retry-after')) > 0);
 });

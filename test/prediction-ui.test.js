@@ -8,4 +8,6 @@ test('prediction target advances to the next innings after the last ball or wick
   assert.deepEqual(nextPrediction(5, 119, 9), null);
   assert.deepEqual(nextPrediction(5, 120, 4), { innings:6, over:1 });
   assert.deepEqual(nextPrediction(5, 63, 10), { innings:6, over:1 });
+  assert.deepEqual(nextPrediction(6, 30, 2, 101, 101), { innings:7, over:1 });
+  assert.deepEqual(nextPrediction(6, 30, 2, 100, 101), { innings:6, over:6 });
 });

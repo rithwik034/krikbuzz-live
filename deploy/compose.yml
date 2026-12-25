@@ -22,6 +22,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
+      TRUST_PROXY: 1
       PGHOST: db
       PGPORT: 5432
       PGDATABASE: krikbuzz

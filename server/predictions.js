@@ -12,6 +12,18 @@ export async function scoreCompletedOver(client, matchId, innings, over, bucket)
 
 export function createPredictionRouter({ pool, secret }) {
   const router = express.Router();
+  router.get('/:id/predictions', requireRole({ pool, secret, roles: ['fan', 'admin'] }), async (req, res, next) => {
+    try {
+      const match = await pool.query('SELECT 1 FROM matches WHERE id=$1', [req.params.id]);
+      if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
+      // Only the signed-in fan's recent choices are returned; never trust a
+      // user ID supplied in the URL or query string.
+      const { rows } = await pool.query(`SELECT id,innings,over_number,bucket,points
+        FROM predictions WHERE match_id=$1 AND user_id=$2 ORDER BY id DESC LIMIT 20`, [req.params.id, req.user.id]);
+      return res.json({ predictions: rows.map(row => ({ id: Number(row.id), innings: row.innings,
+        over: row.over_number, bucket: row.bucket, points: row.points })) });
+    } catch (error) { next(error); }
+  });
   router.post('/:id/predictions', requireRole({ pool, secret, roles: ['fan', 'admin'] }), async (req, res, next) => {
     const { innings, over, bucket } = req.body || {};
     if (!Number.isInteger(innings) || innings < 1 || !Number.isInteger(over) || over < 1 || !['0-5', '6-10', '11+'].includes(bucket)) {
@@ -30,7 +42,12 @@ export function createPredictionRouter({ pool, secret }) {
       // During an over, fans may predict the next one. At the boundary they
       // may still predict the about-to-start over; neither may have started.
       const allowedOver = score.legalBalls % 6 === 0 && (!balls.length || balls.at(-1).legal) ? currentOver : currentOver + 1;
-      const completed = score.legalBalls >= 120 || score.wickets >= 10;
+      let chaseComplete = false;
+      if (match.innings % 2 === 0) {
+        const first = await client.query('SELECT COUNT(*)::int AS ball_count,COALESCE(SUM(runs),0)::int AS runs FROM balls WHERE match_id=$1 AND innings=$2', [match.id, match.innings - 1]);
+        chaseComplete = first.rows[0].ball_count > 0 && score.runs > first.rows[0].runs;
+      }
+      const completed = score.legalBalls >= 120 || score.wickets >= 10 || chaseComplete;
       // The next innings becomes predictable as soon as the previous one ends.
       // The match row lock serializes this check with the simulator's first ball.
       const nextInningsFirstOver = completed && innings === match.innings + 1 && over === 1;

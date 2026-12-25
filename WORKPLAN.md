@@ -9,7 +9,7 @@ Goal: meet the India AI Open mandatory requirements first, then add useful extra
 5. Prepare free deployment: assess Oracle signup and capacity, document configuration and keep secrets private. Account creation may require the participant and cannot be completed while they are away.
 6. When a public service is available, verify all required endpoints, 50-client delivery under one second, reconnect replay, and uptime through 31 January. Update README, architecture and AI usage log; prepare a walkthrough.
 
-The portal previously showed 27 December 11:59 PM IST and linked rules appeared to show 26 December; verify and target the earlier date until clarified. The participant asked not to change innings numbering now. A local test or code review does not establish public deployment reliability.
+The portal previously showed 27 December 11:59 PM IST and linked rules appeared to show 26 December; verify and target the earlier date until clarified. A local test or code review does not establish public deployment reliability.
 
 ## Progress checkpoint
 
@@ -22,7 +22,7 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - Added an offline scorecard and web app manifest. A local browser reloaded successfully while the server was stopped and identified the saved score as offline; cross-device install testing remains.
 - Added optional browser speech recognition for match questions. Browser support, microphone permission and the deployed voice flow still need a hands-on check.
 - A real-provider HTTP integration test accepted a synthetic benign chat message and rejected a synthetic abusive one; it removed its temporary records. Broader moderation and sustained quota behavior remain to be checked.
-- Added `scripts/check-live.js` for 50 connected fans, delivery timing and reconnect replay. The latest local run observed a maximum arrival spread of 196 ms and delivery ages of 12–212 ms; this does not establish public-site performance, and the age measurement requires synchronized clocks.
+- Added `scripts/check-live.js` for 50 connected fans, delivery timing and reconnect replay. Local runs do not establish public-site performance, and the age measurement requires synchronized clocks.
 - Browser testing covered temporary account signup, a next-over prediction and a moderated chat message; the temporary records were deleted. A separate real PostgreSQL concurrency test verified the five-messages-per-ten-seconds limit with eight simultaneous messages.
 - History review found only `.env.example` among tracked `.env`-named files, no matches for a common Groq key prefix, and no exact matches for the three configured PostgreSQL password, JWT secret and Groq key values. This narrow search is not a complete secret audit.
 - Reviewer fan accounts can be created using sign-up; admin access needs a dedicated account and a private credential-sharing route before submission.
@@ -34,4 +34,9 @@ The portal previously showed 27 December 11:59 PM IST and linked rules appeared 
 - On 25 December, `npm audit` reported zero known vulnerabilities for the installed dependency tree. This result can change and is not a full security review.
 - The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.
 
-- The latest local live check delivered three shared balls to 50 clients, with a maximum arrival spread of 6 ms and measured delivery ages of 11–22 ms; replay returned the two missed balls in order. Public-network performance remains untested.
+- The judge-readiness changes present continuous innings as two-innings matches with chase targets, results and an early finish for a successful chase; recorded historical innings and sequence numbers are retained. Scorecards and the ball feed surface player details when available, and signed-in fans can view recent prediction outcomes. Prediction history and chase scoring have local tests, but the updated interface still needs a full browser walkthrough. The first-over prediction window remains short at a three-second cadence.
+- Named-batter questions now support selected current-innings figures from recorded deliveries, with safeguards for missing and ambiguous data; broad natural-language and historical questions remain limited. Authentication and question endpoints have process-local per-IP and global limits, which reset on restart and are not distributed.
+- WebSocket replay now reads history in pages, and health checks the database and freshness of the simulated delivery. Long reconnects, slow clients, sustained simulator cadence and public hosting still need load and reliability checks. Commentary retries can delay queued lines after an unavailable or invalid provider response.
+- The latest local run passed the production build, 43 automated tests (three opt-in tests skipped), two separate real PostgreSQL tests, and one real-provider moderation test. Three shared balls reached 50 local clients, with a maximum arrival spread of 66 ms and measured delivery ages of 12–78 ms; replay returned two missed balls in order. Public-network performance, Docker container startup and actual-device behavior remain untested.
+
+- A final Brave check showed the updated match numbering, previous result, player names and prediction panel. A real PostgreSQL simulator regression passed for a chase won on its first ball; a short live 50-client check observed 66 ms maximum arrival spread and replayed both missed balls. Full public and device journeys remain untested.
