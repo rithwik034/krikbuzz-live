@@ -1,13 +1,14 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
+import { databaseOptions } from '../server/database.js';
 
 const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password, ADMIN_NAME: name } = process.env;
 if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name?.trim() || typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72) {
   console.error('Set ADMIN_EMAIL, ADMIN_NAME and an ADMIN_PASSWORD of at least 12 characters (maximum 72 UTF-8 bytes).');
   process.exit(1);
 }
-const pool = new pg.Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
+const pool = new pg.Pool(databaseOptions());
 try {
   const hash = await bcrypt.hash(password, 12);
   await pool.query('INSERT INTO users(email,password_hash,name,role) VALUES ($1,$2,$3,$4)', [email.trim().toLowerCase(), hash, name.trim(), 'admin']);

@@ -2,6 +2,8 @@
 
 Work in progress for the India AI Open Full Stack Developer build. The demo provides a PostgreSQL-backed simulated match, live scorecards, predictions, chat and AI features. It is not yet deployed or a complete competition submission.
 
+For the Supabase database configuration on this branch, see [Supabase setup](deploy/SUPABASE.md). It still needs a separate continuously running Node server.
+
 ## Setup
 
 1. Install Node.js 20+ and PostgreSQL, then create a database named `krikbuzz`.

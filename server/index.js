@@ -16,14 +16,16 @@ import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
+import { databaseOptions, preparePrivateSchema } from './database.js';
 import { PLAYER_NAMES } from '../client/match-display.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
   throw new Error('Set DATABASE_URL or the PostgreSQL connection fields; see .env.example');
 }
-const pool = new Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
+const pool = new Pool(databaseOptions());
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+await preparePrivateSchema(pool);
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
