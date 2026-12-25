@@ -1,4 +1,16 @@
 import { advanceCrease } from './match-display.js';
+import { shortPlayerName } from './player-display.js';
+
+// Old wickets may not contain a recorded method. Do not infer details for them.
+export function dismissalLabel(player, incomplete = false) {
+  if (!player.out) return incomplete ? '—' : 'Not out';
+  const { type, bowler, fielder } = player.dismissal || {};
+  if (!bowler) return 'Out';
+  if (type === 'bowled') return `b ${shortPlayerName(bowler)}`;
+  if (type === 'lbw') return `lbw b ${shortPlayerName(bowler)}`;
+  if (type === 'caught' && fielder) return `c ${shortPlayerName(fielder)} b ${shortPlayerName(bowler)}`;
+  return 'Out';
+}
 
 export function emptyScorecard(innings, lastSeq = 0) {
   return { innings, lastSeq, batters: [], bowlers: [], incomplete: false, legalBalls: 0, crease: null, lastBowler: null };
@@ -17,7 +29,7 @@ export function applyScorecard(card, ball) {
     if (ball.legal) player.balls++;
     if (ball.batterRuns === 4) player.fours++;
     if (ball.batterRuns === 6) player.sixes++;
-    if (ball.wicket) player.out = true;
+    if (ball.wicket) { player.out = true; player.dismissal = ball.dismissal || null; }
   }
   if (ball.bowler) {
     let player = bowlers.find(item => item.name === ball.bowler);

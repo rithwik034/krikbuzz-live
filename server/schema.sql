@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS balls (
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_name TEXT;
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_runs INTEGER;
 ALTER TABLE balls ADD COLUMN IF NOT EXISTS bowler_name TEXT;
+ALTER TABLE balls ADD COLUMN IF NOT EXISTS dismissal_type TEXT;
+ALTER TABLE balls ADD COLUMN IF NOT EXISTS fielder_name TEXT;
 CREATE INDEX IF NOT EXISTS balls_match_innings_seq ON balls(match_id,innings,seq);
 
 CREATE TABLE IF NOT EXISTS commentary_templates (

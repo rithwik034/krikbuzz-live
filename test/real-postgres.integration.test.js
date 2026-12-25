@@ -61,13 +61,22 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '6-10' }, session.token); assert.equal(response.status, 201);
   response = await post(`/api/matches/${matchId}/predictions`, { innings: 1, over: 1, bucket: '0-5' }, session.token); assert.equal(response.status, 409);
   for (let seq = 1; seq <= 6; seq++) await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,1,1,false,true)', [matchId, seq]);
+  await pool.query("UPDATE balls SET wicket=true,batter_name='Test A · Batter',batter_runs=1,bowler_name='Test B · Bowler',dismissal_type='caught',fielder_name='Test B · Fielder' WHERE match_id=$1 AND seq=5", [matchId]);
+  const dismissal = { type:'caught', bowler:'Test B · Bowler', fielder:'Test B · Fielder' };
   response = await fetch(`${base}/api/matches`);
   assert.equal(response.status, 200);
   const listed = (await response.json()).matches.find(match => match.id === matchId);
   assert.equal(listed.score.runs, 6);
   assert.equal(listed.score.overs, '1.0');
   response = await fetch(`${base}/api/matches/${matchId}/balls?since=3`);
-  assert.deepEqual((await response.json()).balls.map(ball => ball.seq), [4,5,6]);
+  const ballHistory = (await response.json()).balls;
+  assert.deepEqual(ballHistory.map(ball => ball.seq), [4,5,6]);
+  assert.deepEqual(ballHistory[1].dismissal, dismissal);
+  assert.equal(ballHistory[0].dismissal, null);
+  response = await fetch(`${base}/api/matches/${matchId}/snapshot`);
+  const dismissalSnapshot = await response.json();
+  assert.deepEqual(dismissalSnapshot.balls.find(ball => ball.seq === 5).dismissal, dismissal);
+  assert.deepEqual(dismissalSnapshot.scorecard.batters.find(player => player.name === 'Test A · Batter').dismissal, dismissal);
   response = await fetch(`${base}/api/matches/${matchId}/balls?since=-1`);
   assert.equal(response.status, 400);
   await pool.query('INSERT INTO ball_commentary(match_id,seq,text) VALUES ($1,1,$2),($1,2,$3)', [matchId, 'One run to the leg side', 'One run!']);
@@ -89,10 +98,11 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const received = [];
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Replay timed out')), 5000);
-    socket.on('message', data => { const value = JSON.parse(data); if (value.type === 'ball') received.push(value.seq); if (received.length === 3) { clearTimeout(timer); resolve(); } });
+    socket.on('message', data => { const value = JSON.parse(data); if (value.type === 'ball') received.push(value); if (received.length === 3) { clearTimeout(timer); resolve(); } });
     socket.on('error', error => { clearTimeout(timer); reject(error); });
   });
-  assert.deepEqual(received, [4, 5, 6]);
+  assert.deepEqual(received.map(ball => ball.seq), [4, 5, 6]);
+  assert.deepEqual(received[1].dismissal, dismissal);
   response = await post(`/api/matches/${matchId}/simulate`, {}, session.token); assert.equal(response.status, 403);
   await pool.query('UPDATE users SET role=$1 WHERE id=$2 AND email=$3', ['admin', userId, email]);
   const fans = Array.from({ length:50 }, () => new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=${matchId}&since=6`));

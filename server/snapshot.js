@@ -1,6 +1,6 @@
 import express from 'express';
 import { applyScorecard, emptyScorecard } from '../client/scorecard.js';
-import { summarizeBalls } from './cricket.js';
+import { summarizeBalls, dismissalFromRow } from './cricket.js';
 
 // One statement gives the scoreboard, the replay cursor and recent balls a
 // consistent database snapshot, even if the simulator commits concurrently.
@@ -14,7 +14,7 @@ export function createSnapshotRouter({ pool }) {
       }
       const selected = value === undefined ? null : Number(value);
       const { rows } = await pool.query(`SELECT m.innings AS current_innings,COALESCE($2::int,m.innings) AS innings,
-          m.home_team,m.away_team,b.batter_name,b.batter_runs,b.bowler_name,b.runs,b.wicket,b.legal
+          m.home_team,m.away_team,b.batter_name,b.batter_runs,b.bowler_name,b.dismissal_type,b.fielder_name,b.runs,b.wicket,b.legal
         FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.innings=COALESCE($2::int,m.innings)
         WHERE m.id=$1 ORDER BY b.seq`, [req.params.id, selected]);
       if (!rows.length) return res.status(404).json({ error: 'Match not found' });
@@ -26,7 +26,7 @@ export function createSnapshotRouter({ pool }) {
         if (!b.batter_name || b.batter_runs == null || !b.bowler_name) incomplete = true;
         if (b.batter_name && b.batter_runs != null) {
           const p = batters.get(b.batter_name) || { name:b.batter_name,runs:0,balls:0,fours:0,sixes:0,out:false };
-          p.runs += b.batter_runs; if (b.legal) p.balls++; if (b.batter_runs === 4) p.fours++; if (b.batter_runs === 6) p.sixes++; if (b.wicket) p.out = true; batters.set(p.name,p);
+          p.runs += b.batter_runs; if (b.legal) p.balls++; if (b.batter_runs === 4) p.fours++; if (b.batter_runs === 6) p.sixes++; if (b.wicket) { p.out = true; p.dismissal = dismissalFromRow(b); } batters.set(p.name,p);
         }
         if (b.bowler_name) {
           const p = bowlers.get(b.bowler_name) || { name:b.bowler_name,runs:0,balls:0,wickets:0 };
@@ -58,7 +58,7 @@ export function createSnapshotRouter({ pool }) {
         FROM target m CROSS JOIN score`, [req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'Match not found' });
       const row = rows[0], legalBalls = Number(row.legal_balls), runs = Number(row.runs);
-      const currentBalls = row.innings_balls.map(ball => ({ seq:Number(ball.seq), innings:ball.innings, runs:ball.runs, wicket:ball.wicket, legal:ball.legal, batter:ball.batter_name, batterRuns:ball.batter_runs, bowler:ball.bowler_name }));
+      const currentBalls = row.innings_balls.map(ball => ({ seq:Number(ball.seq), innings:ball.innings, runs:ball.runs, wicket:ball.wicket, legal:ball.legal, batter:ball.batter_name, batterRuns:ball.batter_runs, bowler:ball.bowler_name, dismissal:dismissalFromRow(ball) }));
       const scorecard = currentBalls.reduce(applyScorecard, emptyScorecard(row.innings));
       scorecard.lastSeq = Number(row.last_seq);
       return res.json({ scorecard, inningsBalls: currentBalls, match: { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team,
@@ -66,7 +66,7 @@ export function createSnapshotRouter({ pool }) {
           overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
           runRate: legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0 } },
         balls: row.recent_balls.map(ball => ({ type: 'ball', matchId: ball.match_id, seq: Number(ball.seq), innings: ball.innings,
-          runs: ball.runs, wicket: ball.wicket, legal: ball.legal, batter: ball.batter_name, batterRuns: ball.batter_runs, bowler: ball.bowler_name, createdAt: ball.created_at })) });
+          runs: ball.runs, wicket: ball.wicket, legal: ball.legal, batter: ball.batter_name, batterRuns: ball.batter_runs, bowler: ball.bowler_name, dismissal:dismissalFromRow(ball), createdAt: ball.created_at })) });
     } catch (error) { next(error); }
   });
   return router;

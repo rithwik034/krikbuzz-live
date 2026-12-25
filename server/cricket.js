@@ -27,6 +27,26 @@ export function makeDelivery(random = Math.random) {
   return { runs: 6, wicket: false, legal: true };
 }
 
+// These simulated dismissals all credit the bowler and dismiss the striker,
+// matching the simulator's existing wicket and batting-state rules.
+export function makeDismissal(ball, bowler, fielders, random = Math.random) {
+  if (!ball.wicket) return null;
+  const roll = random();
+  if (roll < 0.3) return { type: 'bowled', bowler, fielder: null };
+  if (roll < 0.5) return { type: 'lbw', bowler, fielder: null };
+  const eligible = fielders.filter(name => name !== bowler);
+  if (!eligible.length) return { type: 'bowled', bowler, fielder: null };
+  return { type: 'caught', bowler, fielder: eligible[Math.floor(random() * eligible.length)] };
+}
+
+// Old deliveries did not record a dismissal kind. Do not infer one from the
+// bowler name: that would invent a detail about an existing wicket.
+export function dismissalFromRow(row) {
+  if (!row.wicket || !row.bowler_name || !['caught', 'bowled', 'lbw'].includes(row.dismissal_type)) return null;
+  if (row.dismissal_type === 'caught' && !row.fielder_name) return null;
+  return { type: row.dismissal_type, bowler: row.bowler_name, fielder: row.dismissal_type === 'caught' ? row.fielder_name : null };
+}
+
 // Each delivery is credited to the current striker before ends are swapped.
 export function nextBattingState(state, ball, legalBallsBefore) {
   let { striker, nonstriker, nextBatter } = state;

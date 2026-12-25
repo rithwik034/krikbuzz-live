@@ -45,6 +45,15 @@ test('snapshot bounds history while retaining the full score and a replay cursor
     assert.equal(card.incomplete, false);
     assert.equal(card.batters[0].runs, 60);
     assert.equal(card.bowlers[0].wickets, 1);
+    assert.equal(card.batters[0].dismissal, null, 'legacy wickets must not invent a dismissal');
+    await db.query("UPDATE balls SET dismissal_type='caught', fielder_name='Test fielder' WHERE match_id='demo' AND seq=15");
+    const dismissal = { type:'caught', bowler:'Test bowler', fielder:'Test fielder' };
+    await scorecardHandler({ params: { id: 'demo' } }, response, error => { throw error; });
+    assert.deepEqual(card.batters[0].dismissal, dismissal);
+    const restored = (await getSnapshot('demo')).body;
+    assert.deepEqual(restored.scorecard.batters[0].dismissal, dismissal);
+    assert.deepEqual(restored.inningsBalls.find(ball => ball.seq === 15).dismissal, dismissal);
+    assert.deepEqual(restored.balls.find(ball => ball.seq === 15).dismissal, dismissal);
     await db.query("UPDATE matches SET innings=2 WHERE id='demo'");
     await db.query("INSERT INTO balls(match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ('demo',61,2,4,false,true,'Second batter',4,'Second bowler')");
     const getCard = async (id, innings) => {

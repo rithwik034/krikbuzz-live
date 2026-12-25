@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
-import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState, completedOver } from './cricket.js';
+import { makeDelivery, makeDismissal, dismissalFromRow, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState, completedOver } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
@@ -37,7 +37,7 @@ const simulating = new Set();
 
 function ballJson(row) {
   return { type: 'ball', matchId: row.match_id, seq: Number(row.seq), innings: row.innings,
-    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, bowler: row.bowler_name, createdAt: row.created_at };
+    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, bowler: row.bowler_name, dismissal: dismissalFromRow(row), createdAt: row.created_at };
 }
 function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -174,9 +174,10 @@ async function simulateBall(matchId = 'demo') {
     const legalBallsBefore = innings === match.innings ? score.legalBalls : 0;
     const bowlingTeam = innings % 2 === 1 ? match.away_team : match.home_team;
     const bowler = `${bowlingTeam} · ${PLAYER_NAMES[6 + Math.floor(legalBallsBefore / 6) % 5]}`;
+    const dismissal = makeDismissal(ball, bowler, PLAYER_NAMES.map(name => `${bowlingTeam} · ${name}`));
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     const currentRuns = innings === match.innings ? score.runs : 0;
     const currentWickets = innings === match.innings ? score.wickets : 0;
