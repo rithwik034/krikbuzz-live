@@ -4,12 +4,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: krikbuzz
-      POSTGRES_USER: krikbuzz_app
-      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in the deployment environment}
+      POSTGRES_USER: krikbuzz_bootstrap
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD in the deployment environment}
+      APP_DB_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in the deployment environment}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./init-app.sql:/docker-entrypoint-initdb.d/10-init-app.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U krikbuzz_app -d krikbuzz"]
+      test: ["CMD-SHELL", "pg_isready -U krikbuzz_bootstrap -d krikbuzz"]
       interval: 5s
       timeout: 3s
       retries: 12
