@@ -6,7 +6,7 @@ This is a proposed single-server deployment, not a deployed or verified service.
 2. From the repository root, run `docker compose --env-file /etc/krikbuzz-live.env -f deploy/compose.yml up -d --build`. Caddy handles HTTPS and WebSocket proxying; only ports 80 and 443 are published. Keep the database volume and Caddy volumes when updating the application.
 3. Confirm the HTTPS site and `/api/health` work from an incognito window, then test signup, predictions, moderated chat, AI features and replay. Run the required 50-client latency test against the public link. Set up monitoring and backups, and verify the service remains available through 31 January.
 
-The Compose configuration runs one application instance, because the simulator and workers are not coordinated across instances. Increasing the replica count would duplicate match events. This configuration has not yet been built or tested on an actual server. Always Free accounts may face capacity limits or resource reclamation; a free-tier label alone does not guarantee uptime.
+The Compose configuration runs one application instance, because the simulator and workers are not coordinated across instances. Increasing the replica count would duplicate match events. The PostgreSQL image initializes its configured user as a database superuser; before public deployment, create and test a separate least-privilege application role and keep the bootstrap credentials private. This configuration has not yet been built or tested on an actual server. Always Free accounts may face capacity limits or resource reclamation; a free-tier label alone does not guarantee uptime.
 
 ## Free hosting and domain considerations
 
