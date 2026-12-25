@@ -15,6 +15,7 @@ import { createChatRouter } from './chat.js';
 import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
+import { createSummaryWorker } from './summary-worker.js';
 
 const { Pool } = pg;
 if (!process.env.DATABASE_URL && !(process.env.PGHOST && process.env.PGUSER && process.env.PGDATABASE)) {
@@ -45,6 +46,7 @@ async function history(matchId, since) {
 }
 const hub = new LiveHub({ readHistory: history, send });
 const processCommentary = createCommentaryWorker({ pool, hub });
+const processSummary = createSummaryWorker({ pool, hub });
 app.use('/api/matches', createChatRouter({ pool, secret: process.env.JWT_SECRET, hub }));
 app.use('/api/matches', createAskRouter({ pool }));
 function parseSequence(value) {
@@ -85,6 +87,14 @@ app.get('/api/matches/:id/commentary', async (req, res, next) => {
     res.json({ commentary: rows.filter(row => isGroundedCommentary(row, row.text)).map(row => ({ seq: Number(row.seq), text: row.text })) });
   } catch (error) { next(error); }
 });
+app.get('/api/matches/:id/summary', async (req, res, next) => {
+  try {
+    const match = await pool.query('SELECT 1 FROM matches WHERE id=$1', [req.params.id]);
+    if (!match.rowCount) return res.status(404).json({ error: 'Match not found' });
+    const { rows } = await pool.query('SELECT innings,highlights FROM innings_summaries WHERE match_id=$1 ORDER BY innings DESC LIMIT 1', [req.params.id]);
+    return res.json({ summary: rows.length ? { innings: rows[0].innings, highlights: rows[0].highlights } : null });
+  } catch (error) { next(error); }
+});
 app.post('/api/matches/:id/simulate', requireRole({ pool, secret: process.env.JWT_SECRET, roles: ['admin'] }), async (req, res, next) => {
   try {
     const ball = await simulateBall(req.params.id);
@@ -123,6 +133,7 @@ async function simulateBall(matchId = 'demo') {
     let innings = match.innings;
     let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
     if (score.legalBalls >= 120 || score.wickets >= 10) {
+      await client.query('INSERT INTO innings_summaries(match_id,innings) VALUES ($1,$2) ON CONFLICT (match_id,innings) DO NOTHING', [matchId, innings]);
       innings += 1;
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
@@ -147,6 +158,7 @@ async function simulateBall(matchId = 'demo') {
     const publishedBall = ballJson(result.rows[0]);
     hub.publish(publishedBall);
     void processCommentary();
+    void processSummary();
     return publishedBall;
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
@@ -163,4 +175,5 @@ server.listen(Number(process.env.PORT || 3000), () => console.log(`Krikbuzz serv
 if (process.env.DISABLE_SIMULATOR !== '1') {
   setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);
   setInterval(() => { void processCommentary(); }, 3000);
+  setInterval(() => { void processSummary(); }, 3000);
 }

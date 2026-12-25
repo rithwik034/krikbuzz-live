@@ -7,7 +7,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   return data;
 }
 
-export default function Features({ innings, legalBalls, lastSeq, liveEvent, connection }) {
+export default function Features({ innings, legalBalls, wickets, lastSeq, liveEvent, connection }) {
   const [tab, setTab] = useState('predictions');
   const [session, setSession] = useState(() => { try { return JSON.parse(sessionStorage.getItem('krikbuzz-session') || 'null'); } catch { return null; } });
   const [signup, setSignup] = useState(false);
@@ -24,8 +24,8 @@ export default function Features({ innings, legalBalls, lastSeq, liveEvent, conn
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const token = session?.token;
-  const over = Math.floor(legalBalls / 6) + 1;
-  const locked = legalBalls % 6 !== 0 || legalBalls >= 120;
+  const over = Math.floor(legalBalls / 6) + 1 + (legalBalls % 6 ? 1 : 0);
+  const locked = over > 20 || legalBalls >= 120 || wickets >= 10;
 
   useEffect(() => {
     let cancelled = false;
@@ -73,7 +73,7 @@ export default function Features({ innings, legalBalls, lastSeq, liveEvent, conn
     <div className="feature-tabs" role="tablist" aria-label="Match activities" onKeyDown={navigateTabs}>{tabs.map(([id, label]) => <button type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} key={id} onClick={() => { setTab(id); setError(''); setNotice(''); }}>{label}</button>)}</div>
     {error && <p className="feature-error" role="alert">{error}</p>}{notice && <p className="feature-notice" role="status">{notice}</p>}
     {!session ? <form className="feature-form" onSubmit={authenticate}><p>Sign in to make predictions and join the conversation.</p>{signup && <label>Name<input value={name} onChange={event => setName(event.target.value)} autoComplete="name" required maxLength={100} /></label>}<label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label><button className="primary-button" disabled={busy}>{signup ? 'Create account' : 'Sign in'}</button><button className="text-button" type="button" onClick={() => setSignup(!signup)}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button></form> : <div className="signed-in">Signed in as <strong>{session.user.name}</strong><button type="button" className="text-button" onClick={signOut}>Sign out</button></div>}
-    {tab === 'predictions' && <div className="feature-content" role="tabpanel"><h3>Predict the next over</h3><p>Innings {innings} · Over {over}. Pick a runs range before the over starts.</p><div className="bucket-options">{['0-5', '6-10', '11+'].map(value => <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)}>{value}</button>)}</div><button type="button" className="primary-button" disabled={!token || locked || busy} onClick={predict}>Submit prediction</button><p className="feature-hint">{!token ? 'Sign in to predict.' : locked ? 'Predictions are locked while this over is underway.' : 'Predictions close when the over starts.'}</p><h3>Leaderboard</h3>{leaderboard.length ? <ol className="leaderboard">{leaderboard.slice(0, 10).map(row => <li key={row.id}><span>{row.name}</span><strong>{row.points} pts</strong></li>)}</ol> : <p>No predictions yet. Be the first!</p>}</div>}
+    {tab === 'predictions' && <div className="feature-content" role="tabpanel"><h3>Predict the next over</h3><p>{locked ? 'No upcoming over is available in this innings.' : `Innings ${innings} · Over ${over}. Pick a runs range before the over starts.`}</p><div className="bucket-options">{['0-5', '6-10', '11+'].map(value => <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)}>{value}</button>)}</div><button type="button" className="primary-button" disabled={!token || locked || busy} onClick={predict}>Submit prediction</button><p className="feature-hint">{!token ? 'Sign in to predict.' : locked ? 'Wait for the next innings.' : 'Predictions close when this over starts.'}</p><h3>Leaderboard</h3>{leaderboard.length ? <ol className="leaderboard">{leaderboard.slice(0, 10).map(row => <li key={row.id}><span>{row.name}</span><strong>{row.points} pts</strong></li>)}</ol> : <p>No predictions yet. Be the first!</p>}</div>}
     {tab === 'chat' && <div className="feature-content" role="tabpanel"><h3>Fan chat</h3><p>Be respectful. Messages are moderated; limit five per ten seconds.</p><div className="chat-feed" aria-live="polite">{chat.length ? chat.map(item => <p key={item.id}><strong>{item.user?.name || 'Fan'}:</strong> {item.text}</p>) : <p>No messages yet. Start the conversation!</p>}</div><form className="feature-form" onSubmit={sendChat}><label>Message<input value={text} onChange={event => setText(event.target.value)} maxLength={500} required disabled={!token} /></label><button className="primary-button" disabled={!token || busy}>Send message</button></form></div>}
     {tab === 'ask' && <div className="feature-content" role="tabpanel"><h3>Ask the match</h3><p>Ask about the current score, wickets, overs, run rate, or top scorer.</p><form className="feature-form" onSubmit={ask}><label>Question<input value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required placeholder="What is the score?" /></label><button className="primary-button" disabled={busy}>Ask</button></form>{answer && <p className="answer" role="status">{answer}</p>}</div>}
   </section>;

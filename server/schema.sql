@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS commentary_templates (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS innings_summaries (
+  match_id TEXT NOT NULL REFERENCES matches(id),
+  innings INTEGER NOT NULL,
+  highlights JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (match_id, innings)
+);
+
 CREATE TABLE IF NOT EXISTS ball_commentary (
   match_id TEXT NOT NULL,
   seq BIGINT NOT NULL,

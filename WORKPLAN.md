@@ -1,0 +1,20 @@
+# Remaining work
+
+Goal: meet the India AI Open mandatory requirements first, then add useful extras without compromising the live demo. Keep the project free to run and retain actual dated commits.
+
+1. Verify authentication, prediction locking and scoring, chat moderation, API responses and reconnect replay against PostgreSQL. Fix observed failures.
+2. Add an AI innings summary with three highlights, grounded in stored deliveries, generated asynchronously and persisted. Test provider failures and incomplete player data.
+3. Improve the match interface and check mobile, keyboard, loading and error states. Retain the always-live demo required by the brief.
+4. Run local tests, a production build, local PostgreSQL integration and a local 50-client WebSocket test. Record results and limitations.
+5. Prepare free deployment: assess Oracle signup and capacity, document configuration and keep secrets private. Account creation may require the participant and cannot be completed while they are away.
+6. When a public service is available, verify all required endpoints, 50-client delivery under one second, reconnect replay, and uptime through 31 January. Update README, architecture and AI usage log; prepare a walkthrough.
+
+The portal previously showed 27 December 11:59 PM IST and linked rules appeared to show 26 December; verify and target the earlier date until clarified. The participant asked not to change innings numbering now. A local test or code review does not establish public deployment reliability.
+
+## Progress checkpoint
+
+- AI-selected innings highlights are stored, broadcast and shown in the match centre; the model chooses only from computed facts. Local unit, database and one real-provider selection test passed.
+- Predictions can be submitted during the previous over and lock when the selected over starts; local SQL tests cover this window.
+- The production build, automated tests, and an opt-in real PostgreSQL integration test passed locally. Full browser journeys and public-site concurrency tests remain.
+- Oracle says Free Tier signup requires credit/debit card verification and Always Free capacity may be unavailable. An account is not yet available; no deployment has been performed. See [Oracle FAQ](https://www.oracle.com/cloud/free/faq/) and [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+- The local Git branch may have commits not yet pushed. Do not alter commit dates or publish secrets.

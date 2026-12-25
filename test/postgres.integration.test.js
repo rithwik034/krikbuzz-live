@@ -49,6 +49,8 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   await query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) VALUES ($1,$2,$3,$4,$5,$6)', ['demo', 1, 1, 1, false, true]);
   response = await post('/api/matches/demo/predictions', { innings: 1, over: 1, bucket: '6-10' }, token);
   assert.equal(response.status, 409);
+  response = await post('/api/matches/demo/predictions', { innings: 1, over: 2, bucket: '6-10' }, token);
+  assert.equal(response.status, 201);
   await scoreCompletedOver({ query }, 'demo', 1, 1, '6-10');
   response = await fetch(base + '/api/matches/demo/leaderboard');
   assert.equal(response.status, 200);

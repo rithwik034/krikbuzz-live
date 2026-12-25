@@ -89,6 +89,13 @@ export async function generateCommentary(ball, options) {
   return line;
 }
 
+// The model selects three highlights; all displayed text comes from the server.
+export async function selectSummaryHighlights(candidates, options) {
+  const result = await groqJson('Select three distinct interesting cricket highlights from the supplied numbered facts. Return JSON only as {"indices":[0,1,2]}. Use zero-based indices. Do not create new facts.', JSON.stringify(candidates), options);
+  if (!Array.isArray(result.indices) || result.indices.length !== 3 || new Set(result.indices).size !== 3 || result.indices.some(index => !Number.isInteger(index) || index < 0 || index >= candidates.length)) throw new Error('INVALID_SUMMARY');
+  return result.indices.map(index => candidates[index]);
+}
+
 export function createAskRouter({ pool, classify = classifyQuestion }) {
   const router = express.Router();
   router.post('/:id/ask', async (req, res, next) => {

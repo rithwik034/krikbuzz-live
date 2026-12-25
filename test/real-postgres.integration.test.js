@@ -26,6 +26,7 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
     if (userId) await pool.query('DELETE FROM predictions WHERE match_id=$1 AND user_id=$2', [matchId, userId]);
     await pool.query('DELETE FROM chat_messages WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM ball_commentary WHERE match_id=$1', [matchId]);
+    await pool.query('DELETE FROM innings_summaries WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM balls WHERE match_id=$1', [matchId]);
     await pool.query('DELETE FROM matches WHERE id=$1', [matchId]);
     if (userId) await pool.query('DELETE FROM users WHERE id=$1 AND email=$2', [userId, email]);
@@ -87,6 +88,12 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const snapshot = await response.json();
   assert.equal(snapshot.match.lastSeq, 7);
   assert.equal(snapshot.match.score.legalBalls, 7);
+  await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(8,120) n', [matchId]);
+  response = await post(`/api/matches/${matchId}/simulate`, {}, session.token);
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).ball.innings, 2);
+  response = await fetch(`${base}/api/matches/${matchId}/summary`);
+  assert.deepEqual((await response.json()).summary, { innings:1, highlights:null });
   response = await post('/api/matches/missing-match/simulate', {}, session.token); assert.equal(response.status, 404);
   const adminEnv = { ...process.env, ADMIN_EMAIL: adminEmail, ADMIN_NAME: 'Temporary admin', ADMIN_PASSWORD: randomUUID() };
   const exec = promisify(execFile);

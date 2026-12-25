@@ -26,7 +26,10 @@ export function createPredictionRouter({ pool, secret }) {
       const { rows: balls } = await client.query('SELECT runs,wicket,legal FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [match.id, match.innings]);
       const score = summarizeBalls(balls);
       const currentOver = Math.floor(score.legalBalls / 6) + 1;
-      if (innings !== match.innings || over !== currentOver || score.legalBalls % 6 !== 0 || score.legalBalls >= 120 || score.wickets >= 10 || (balls.length && !balls.at(-1).legal)) {
+      // During an over, fans may predict the next one. At the boundary they
+      // may still predict the about-to-start over; neither may have started.
+      const allowedOver = score.legalBalls % 6 === 0 && (!balls.length || balls.at(-1).legal) ? currentOver : currentOver + 1;
+      if (innings !== match.innings || over !== allowedOver || over > 20 || score.legalBalls >= 120 || score.wickets >= 10) {
         await client.query('ROLLBACK'); return res.status(409).json({ error: 'Predictions are locked for this over' });
       }
       const inserted = await client.query('INSERT INTO predictions (match_id,user_id,innings,over_number,bucket) VALUES ($1,$2,$3,$4,$5) RETURNING id,innings,over_number,bucket,points', [match.id, req.user.id, innings, over, bucket]);
