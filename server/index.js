@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
-import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState } from './cricket.js';
+import { makeDelivery, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState, completedOver } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
@@ -57,16 +57,23 @@ function parseSequence(value) {
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 app.get('/api/matches', async (_req, res, next) => {
   try {
-    const { rows } = await pool.query('SELECT * FROM matches ORDER BY created_at');
-    const matches = await Promise.all(rows.map(async row => {
-      const { rows: currentBalls } = await pool.query(
-        'SELECT runs, wicket, legal FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq',
-        [row.id, row.innings],
-      );
-      const { rows: latest } = await pool.query('SELECT COALESCE(MAX(seq),0) AS seq FROM balls WHERE match_id=$1', [row.id]);
-      return { id: row.id, homeTeam: row.home_team, awayTeam: row.away_team, innings: row.innings,
-        score: summarizeBalls(currentBalls), lastSeq: Number(latest[0].seq) };
-    }));
+    // One SQL statement observes the innings, totals and replay cursor at the
+    // same database snapshot, even when a delivery commits concurrently.
+    const { rows } = await pool.query(`SELECT m.id,m.home_team,m.away_team,m.innings,
+      s.runs,s.wickets,s.legal_balls,
+      COALESCE((SELECT MAX(seq) FROM balls WHERE match_id=m.id),0) AS last_seq
+      FROM matches m CROSS JOIN LATERAL (
+        SELECT COALESCE(SUM(b.runs),0)::int AS runs,
+          COUNT(*) FILTER (WHERE b.wicket)::int AS wickets,
+          COUNT(*) FILTER (WHERE b.legal)::int AS legal_balls
+        FROM balls b WHERE b.match_id=m.id AND b.innings=m.innings
+      ) s ORDER BY m.created_at`);
+    const matches = rows.map(row => {
+      const runs = Number(row.runs), legalBalls = Number(row.legal_balls);
+      return { id:row.id, homeTeam:row.home_team, awayTeam:row.away_team, innings:row.innings,
+        score:{ runs, wickets:Number(row.wickets), legalBalls, overs:`${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+          runRate:legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0 }, lastSeq:Number(row.last_seq) };
+    });
     res.json({ matches });
   } catch (err) { next(err); }
 });
@@ -149,10 +156,10 @@ async function simulateBall(matchId = 'demo') {
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
     const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
-    if (innings === match.innings && ball.legal && (score.legalBalls + 1) % 6 === 0) {
+    const scoredOver = innings === match.innings ? completedOver(score.legalBalls, score.wickets, ball) : null;
+    if (scoredOver !== null) {
       const bucket = runBucket(runsInCurrentOver([...all, ball]));
-      const over = (score.legalBalls + 1) / 6;
-      await scoreCompletedOver(client, matchId, innings, over, bucket);
+      await scoreCompletedOver(client, matchId, innings, scoredOver, bucket);
     }
     await client.query('COMMIT');
     const publishedBall = ballJson(result.rows[0]);

@@ -1,12 +1,13 @@
 import express from 'express';
 import { requireRole } from './auth.js';
-import { summarizeBalls, predictionPoints } from './cricket.js';
+import { summarizeBalls } from './cricket.js';
 
 export async function scoreCompletedOver(client, matchId, innings, over, bucket) {
-  const predictions = await client.query('SELECT id,bucket FROM predictions WHERE match_id=$1 AND innings=$2 AND over_number=$3 AND points IS NULL FOR UPDATE', [matchId, innings, over]);
-  for (const prediction of predictions.rows) {
-    await client.query('UPDATE predictions SET points=$1 WHERE id=$2', [predictionPoints(prediction.bucket, bucket), prediction.id]);
-  }
+  await client.query(`UPDATE predictions SET points = CASE
+    WHEN bucket=$4 THEN 10
+    WHEN ABS(array_position(ARRAY['0-5','6-10','11+']::text[], bucket) - array_position(ARRAY['0-5','6-10','11+']::text[], $4::text)) = 1 THEN 3
+    ELSE 0 END
+    WHERE match_id=$1 AND innings=$2 AND over_number=$3 AND points IS NULL`, [matchId, innings, over, bucket]);
 }
 
 export function createPredictionRouter({ pool, secret }) {
@@ -29,7 +30,12 @@ export function createPredictionRouter({ pool, secret }) {
       // During an over, fans may predict the next one. At the boundary they
       // may still predict the about-to-start over; neither may have started.
       const allowedOver = score.legalBalls % 6 === 0 && (!balls.length || balls.at(-1).legal) ? currentOver : currentOver + 1;
-      if (innings !== match.innings || over !== allowedOver || over > 20 || score.legalBalls >= 120 || score.wickets >= 10) {
+      const completed = score.legalBalls >= 120 || score.wickets >= 10;
+      // The next innings becomes predictable as soon as the previous one ends.
+      // The match row lock serializes this check with the simulator's first ball.
+      const nextInningsFirstOver = completed && innings === match.innings + 1 && over === 1;
+      const currentInningsUpcomingOver = !completed && innings === match.innings && over === allowedOver && over <= 20;
+      if (!nextInningsFirstOver && !currentInningsUpcomingOver) {
         await client.query('ROLLBACK'); return res.status(409).json({ error: 'Predictions are locked for this over' });
       }
       const inserted = await client.query('INSERT INTO predictions (match_id,user_id,innings,over_number,bucket) VALUES ($1,$2,$3,$4,$5) RETURNING id,innings,over_number,bucket,points', [match.id, req.user.id, innings, over, bucket]);

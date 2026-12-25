@@ -14,15 +14,15 @@ The server generates a ball for the match `demo` about every three seconds. Fans
 
 ## How reconnect catches missed balls
 
-The WebSocket URL includes the last sequence number the client has seen. The hub registers the connection before reading the missing history, buffers balls that arrive during the database read, then sends the replay and buffered balls in order without duplicates. Sequence numbers remain increasing for the demo. The client reconnects using a fresh snapshot and its cursor.
+The WebSocket URL includes the last sequence number the client has seen. The hub registers the connection before reading the missing history, buffers balls that arrive during the database read, then sends the replay and buffered balls in order without duplicates. Sequence numbers remain increasing for the demo. The initial snapshot bootstraps the client; on reconnect, it retains the last processed sequence and requests the missed balls. A saved offline snapshot can also supply the starting cursor. The current server reads the full missing history for each reconnect, so a long outage and many simultaneous reconnects need further memory and load testing.
 
 ## How predictions are protected
 
-`server/predictions.js` checks authentication and locks the match row while checking and saving a prediction. A fan may predict an upcoming over, but not one that has started. A database uniqueness constraint prevents a second prediction by the same fan for that innings and over. After the sixth legal ball, the simulator scores predictions: 10 points for the exact bucket and 3 for an adjacent bucket. The brief's wording for the 3-point case should be confirmed with the organisers.
+`server/predictions.js` checks authentication and locks the match row while checking and saving a prediction. A fan may predict an upcoming over, but not one that has started. Once an innings ends, fans can predict the next innings' first over until its first delivery starts. A database uniqueness constraint prevents a second prediction by the same fan for that innings and over. The simulator scores predictions after the sixth legal ball or when an all-out innings ends partway through an over: 10 points for the exact bucket and 3 for an adjacent bucket. The brief's wording for the 3-point case should be confirmed with the organisers.
 
 ## How chat and accounts work
 
-Passwords are hashed with bcrypt; the app issues signed JWT tokens and looks up each account's current role on the server. Admin-only simulation checks the stored role. Chat messages go through Groq moderation before storage. If moderation is unavailable, the server rejects the message. It uses a database check inside a locked transaction to enforce five accepted messages per ten seconds per user and match, including concurrent requests.
+Passwords are hashed with bcrypt; the app issues signed JWT tokens and looks up each account's current role on the server. Admin-only simulation checks the stored role. Chat messages go through Groq moderation before storage. If moderation is unavailable, the server rejects the message. It uses a short locked database transaction to enforce at most five valid message attempts per ten seconds per user and match, including concurrent requests; rejected messages and moderation failures count toward that limit.
 
 ## How the AI is grounded
 
@@ -40,6 +40,6 @@ The service worker caches the app shell, not private API responses. After an onl
 
 `npm test` covers score calculations, replay ordering, AI validation, SQL flows and local WebSockets. The opt-in PostgreSQL tests cover real database behavior, including concurrent predictions and chat limits; the optional provider test sends synthetic chat messages to Groq. `scripts/check-live.js` checks 50 clients and replay against an origin, but time measurements require synchronized clocks. A local test passed; the required public-link test has not been run.
 
-One server process owns the simulator, replay hub and background workers. Running multiple uncoordinated instances would duplicate deliveries and fail to distribute events across all fans. At much larger scale, use coordinated simulator/job ownership, shared event distribution such as Redis, pooled database connections, capacity tests and monitoring. The current design is not proven at 100,000 users. The offline and voice features also need device-level testing.
+One server process owns the simulator, replay hub and background workers. Running multiple uncoordinated instances would duplicate deliveries and fail to distribute events across all fans. At much larger scale, use coordinated simulator/job ownership, shared event distribution such as Redis, pooled database connections, capacity tests and monitoring. The current design is not proven at 100,000 users. A failed AI commentary request can delay later pending commentary while retries back off, and provider quota and availability remain risks. The offline and voice features also need device-level testing.
 
 The user must complete any hosting account registration. Free hosting, AI quotas and service uptime need verification; local success does not prove the public link will stay available until 31 January. OpenAI Codex helped write and test the app; review the repository and understand the code before submitting.

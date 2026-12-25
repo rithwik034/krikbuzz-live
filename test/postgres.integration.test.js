@@ -59,18 +59,21 @@ test('Postgres schema, account, prediction locking and leaderboard work together
   assert.equal(response.status, 422);
   response = await post('/api/matches/demo/chat', { text: 'unavailable' }, token);
   assert.equal(response.status, 503);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 3; i++) {
     response = await post('/api/matches/demo/chat', { text: `hello ${i}` }, token);
     assert.equal(response.status, 201);
   }
   response = await post('/api/matches/demo/chat', { text: 'too many' }, token);
   assert.equal(response.status, 429);
-  assert.equal(moderationCalls, 7);
-  assert.equal(broadcasts.length, 5);
+  assert.equal(moderationCalls, 5);
+  assert.equal(broadcasts.length, 3);
+  await query("UPDATE chat_attempts SET created_at=clock_timestamp() - interval '11 seconds' WHERE match_id=$1", ['demo']);
+  response = await post('/api/matches/demo/chat', { text: 'after expiry' }, token);
+  assert.equal(response.status, 201);
   response = await fetch(base + '/api/matches/demo/chat');
   assert.equal(response.status, 200);
   const savedMessages = (await response.json()).messages;
-  assert.deepEqual(savedMessages.map(message => message.text), ['hello 0', 'hello 1', 'hello 2', 'hello 3', 'hello 4']);
+  assert.deepEqual(savedMessages.map(message => message.text), ['hello 0', 'hello 1', 'hello 2', 'after expiry']);
   assert.equal(savedMessages[0].user.name, 'Fan');
   response = await fetch(base + '/api/matches/missing/chat');
   assert.equal(response.status, 404);

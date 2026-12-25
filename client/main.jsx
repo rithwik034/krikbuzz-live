@@ -25,23 +25,28 @@ function App() {
   const [cardRetry, setCardRetry] = useState(0);
   const [savedAt, setSavedAt] = useState(null);
   const latest = useRef(0);
+  const initialized = useRef(false);
 
   useEffect(() => {
     let stopped = false, socket, retry;
     async function connect() {
       try {
-        const response = await fetch('/api/matches/demo/snapshot');
-        if (!response.ok) throw new Error('The match service is unavailable.');
-        const snapshot = await response.json();
-        if (stopped) return;
-        setMatch(snapshot.match);
-        setScorecard(snapshot.scorecard);
-        setBalls(snapshot.balls);
-        latest.current = snapshot.match.lastSeq;
-        setCommentary({});
-        setError('');
+        // The snapshot bootstraps a new client only. On reconnect, retain the
+        // last delivered sequence so the server can replay every missed ball.
+        if (!initialized.current) {
+          const response = await fetch('/api/matches/demo/snapshot');
+          if (!response.ok) throw new Error('The match service is unavailable.');
+          const snapshot = await response.json();
+          if (stopped) return;
+          setMatch(snapshot.match);
+          setScorecard(snapshot.scorecard);
+          setBalls(snapshot.balls);
+          latest.current = snapshot.match.lastSeq;
+          initialized.current = true;
+        }
         socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?matchId=demo&since=${latest.current}`);
         socket.onopen = () => {
+          setError('');
           setConnection('Live');
           fetch(`/api/matches/demo/commentary?since=${Math.max(0, latest.current - 50)}`)
             .then(response => { if (!response.ok) throw new Error('Commentary unavailable'); return response.json(); })
@@ -59,16 +64,16 @@ function App() {
           setMatch(previous => applyBall(previous, ball));
           setScorecard(previous => previous ? applyScorecard(previous, ball) : previous);
         };
-        socket.onclose = () => { if (!stopped) { setConnection('Reconnecting'); retry = setTimeout(connect, 2000); } };
+        socket.onclose = () => { if (!stopped) { setError('The live match service is unavailable.'); setConnection('Reconnecting'); retry = setTimeout(connect, 2000); } };
         socket.onerror = () => socket.close();
       } catch (err) {
         if (!stopped) {
-          if (latest.current === 0) {
+          if (!initialized.current) {
             try {
               const saved = JSON.parse(localStorage.getItem('krikbuzz-offline-score') || 'null');
               if (saved?.match && saved?.scorecard && Array.isArray(saved.balls)) {
                 setMatch(saved.match); setScorecard(saved.scorecard); setBalls(saved.balls);
-                latest.current = saved.match.lastSeq; setSavedAt(saved.savedAt);
+                latest.current = saved.match.lastSeq; initialized.current = true; setSavedAt(saved.savedAt);
               }
             } catch {}
           }

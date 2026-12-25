@@ -32,27 +32,33 @@ export function createChatRouter({ pool, secret, hub, moderate = moderateChat })
   router.post('/:id/chat', requireRole({ pool, secret, roles: ['fan', 'admin'] }), async (req, res, next) => {
     const text = req.body?.text;
     if (typeof text !== 'string' || !text.trim() || text.trim().length > 500) return res.status(400).json({ error: 'Message must contain 1–500 characters' });
+    let client;
     try {
-      const count = await pool.query("SELECT COUNT(*)::int AS count FROM chat_messages WHERE match_id=$1 AND user_id=$2 AND created_at > now() - interval '10 seconds'", [req.params.id, req.user.id]);
-      if (count.rows[0].count >= 5) return res.status(429).json({ error: 'Too many messages; try again shortly' });
-    } catch (error) { return next(error); }
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const match = await client.query('SELECT 1 FROM matches WHERE id=$1', [req.params.id]);
+      if (!match.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Match not found' }); }
+      // Serialize reservations per user briefly, without holding the match
+      // lock or a transaction while the external moderation request runs.
+      await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      await client.query("DELETE FROM chat_attempts WHERE user_id=$1 AND created_at <= clock_timestamp() - interval '10 seconds'", [req.user.id]);
+      const count = await client.query("SELECT COUNT(*)::int AS count FROM chat_attempts WHERE match_id=$1 AND user_id=$2 AND created_at > clock_timestamp() - interval '10 seconds'", [req.params.id, req.user.id]);
+      if (count.rows[0].count >= 5) { await client.query('ROLLBACK'); return res.status(429).json({ error: 'Too many messages; try again shortly' }); }
+      await client.query('INSERT INTO chat_attempts(match_id,user_id) VALUES ($1,$2)', [req.params.id, req.user.id]);
+      await client.query('COMMIT');
+    } catch (error) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      return next(error);
+    } finally { client?.release(); }
     let allowed;
     try { allowed = await moderate(text.trim()); } catch { return res.status(503).json({ error: 'Chat moderation is temporarily unavailable' }); }
     if (!allowed) return res.status(422).json({ error: 'Message did not pass moderation' });
-    let client;
     try {
-      client = await pool.connect(); await client.query('BEGIN');
-      const match = await client.query('SELECT id FROM matches WHERE id=$1 FOR UPDATE', [req.params.id]);
-      if (!match.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Match not found' }); }
-      const count = await client.query("SELECT COUNT(*)::int AS count FROM chat_messages WHERE match_id=$1 AND user_id=$2 AND created_at > now() - interval '10 seconds'", [req.params.id, req.user.id]);
-      if (count.rows[0].count >= 5) { await client.query('ROLLBACK'); return res.status(429).json({ error: 'Too many messages; try again shortly' }); }
-      const result = await client.query('INSERT INTO chat_messages (match_id,user_id,text) VALUES ($1,$2,$3) RETURNING id,text,created_at', [req.params.id, req.user.id, text.trim()]);
-      await client.query('COMMIT');
+      const result = await pool.query('INSERT INTO chat_messages (match_id,user_id,text) VALUES ($1,$2,$3) RETURNING id,text,created_at', [req.params.id, req.user.id, text.trim()]);
       const message = { type: 'chat', matchId: req.params.id, id: Number(result.rows[0].id), text: result.rows[0].text, createdAt: result.rows[0].created_at, user: { id: req.user.id, name: req.user.name } };
       hub.broadcast(message);
       return res.status(201).json({ message });
-    } catch (error) { if (client) await client.query('ROLLBACK').catch(() => {}); next(error); }
-    finally { client?.release(); }
+    } catch (error) { next(error); }
   });
   return router;
 }

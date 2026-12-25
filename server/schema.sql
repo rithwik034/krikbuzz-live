@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS chat_messages_match_id_id ON chat_messages(match_id,id DESC);
 CREATE INDEX IF NOT EXISTS chat_messages_rate_limit ON chat_messages(match_id,user_id,created_at DESC);
 
+CREATE TABLE IF NOT EXISTS chat_attempts (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS chat_attempts_user_match_time ON chat_attempts(user_id,match_id,created_at DESC);
+
 INSERT INTO matches (id, home_team, away_team) VALUES ('demo', 'Mumbai Meteors', 'Bengaluru Blazers')
 ON CONFLICT (id) DO NOTHING;
 

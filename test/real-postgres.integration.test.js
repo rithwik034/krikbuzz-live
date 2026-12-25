@@ -117,9 +117,13 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   assert.equal(snapshot.match.lastSeq, 7);
   assert.equal(snapshot.match.score.legalBalls, 7);
   await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(8,120) n', [matchId]);
+  response = await post(`/api/matches/${matchId}/predictions`, { innings:2, over:1, bucket:'0-5' }, session.token);
+  assert.equal(response.status, 201);
   response = await post(`/api/matches/${matchId}/simulate`, {}, session.token);
   assert.equal(response.status, 201);
   assert.equal((await response.json()).ball.innings, 2);
+  response = await post(`/api/matches/${matchId}/predictions`, { innings:2, over:1, bucket:'6-10' }, session.token);
+  assert.equal(response.status, 409);
   response = await fetch(`${base}/api/matches/${matchId}/summary`);
   assert.deepEqual((await response.json()).summary, { innings:1, highlights:null });
   response = await post('/api/matches/missing-match/simulate', {}, session.token); assert.equal(response.status, 404);
