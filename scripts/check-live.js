@@ -64,6 +64,11 @@ try {
   samples.push(await sampleClock(), await sampleClock(), await sampleClock());
   const timing = assessTiming(samples, deliveries, maxSpread);
   console.log(`50 clients received ${common.length} shared deliveries; maximum arrival spread: ${maxSpread.toFixed(1)} ms.`);
+  const generated = common.map(seq => seen[0].get(seq).generatedAt);
+  if (generated.every(Number.isFinite)) {
+    const gaps = generated.slice(1).map((time, index) => time - generated[index]);
+    console.log(`Sampled generation gaps: ${gaps.join(', ')} ms (three balls do not establish sustained cadence).`);
+  }
   if (Number.isFinite(timing.lower)) console.log(`Worst generation-to-arrival delay is between ${Math.max(0, Math.floor(timing.lower))} and ${Math.ceil(timing.upper)} ms (including clock uncertainty).`);
   else console.log(`Timing ${timing.status}: ${timing.reason}`);
   const closed = new Promise(resolve => connected[0].once('close', resolve));

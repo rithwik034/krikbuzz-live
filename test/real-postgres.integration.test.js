@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { WebSocket } from 'ws';
 import { scoreCompletedOver } from '../server/predictions.js';
+import { predictionPoints, runBucket } from '../server/cricket.js';
 
 test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay', { skip: process.env.RUN_POSTGRES_TESTS !== '1', timeout: 30000 }, async t => {
   const pool = new pg.Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
@@ -133,7 +134,14 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const snapshot = await response.json();
   assert.equal(snapshot.match.lastSeq, 7);
   assert.equal(snapshot.match.score.legalBalls, 7);
-  await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(8,120) n', [matchId]);
+  await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(8,11) n', [matchId]);
+  response = await post(`/api/matches/${matchId}/simulate`, {}, session.token);
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).ball.seq, 12);
+  const overRuns = await pool.query('SELECT SUM(runs)::int AS runs FROM balls WHERE match_id=$1 AND seq BETWEEN 7 AND 12', [matchId]);
+  const scored = await pool.query('SELECT points FROM predictions WHERE match_id=$1 AND innings=1 AND over_number=2 AND user_id=$2', [matchId, userId]);
+  assert.equal(scored.rows[0].points, predictionPoints('0-5', runBucket(overRuns.rows[0].runs)), 'sixth ball settles over predictions');
+  await pool.query('INSERT INTO balls(match_id,seq,innings,runs,wicket,legal) SELECT $1,n,1,0,false,true FROM generate_series(13,120) n', [matchId]);
   response = await post(`/api/matches/${matchId}/predictions`, { innings:2, over:1, bucket:'0-5' }, session.token);
   assert.equal(response.status, 201);
   response = await post(`/api/matches/${matchId}/simulate`, {}, session.token);

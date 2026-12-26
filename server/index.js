@@ -10,7 +10,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { makeDelivery, makeDismissal, dismissalFromRow, summarizeBalls, runBucket, runsInCurrentOver, nextBattingState, completedOver } from './cricket.js';
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
-import { createPredictionRouter, scoreCompletedOver } from './predictions.js';
+import { createPredictionRouter } from './predictions.js';
+import { persistDelivery } from './persist-ball.js';
 import { createChatRouter } from './chat.js';
 import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
@@ -184,19 +185,14 @@ async function simulateBall(matchId = 'demo') {
     const bowler = `${bowlingTeam} · ${PLAYER_NAMES[6 + Math.floor(legalBallsBefore / 6) % 5]}`;
     const dismissal = makeDismissal(ball, bowler, PLAYER_NAMES.map(name => `${bowlingTeam} · ${name}`));
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
-    await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name,generated_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,clock_timestamp()) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null, generatedAt]);
-    await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     const currentRuns = innings === match.innings ? score.runs : 0;
     const currentWickets = innings === match.innings ? score.wickets : 0;
     const chaseWon = firstInnings !== null && currentRuns + ball.runs > firstInnings;
     const scoredOver = completedOver(legalBallsBefore, currentWickets, ball, chaseWon);
-    if (scoredOver !== null) {
-      const bucket = runBucket(runsInCurrentOver(innings === match.innings ? [...all, ball] : [ball]));
-      await scoreCompletedOver(client, matchId, innings, scoredOver, bucket);
-    }
+    const bucket = scoredOver === null ? null : runBucket(runsInCurrentOver(innings === match.innings ? [...all, ball] : [ball]));
+    const storedBall = await persistDelivery(client, { matchId, innings, nextState, seq:nextSeq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket });
     await client.query('COMMIT');
-    const publishedBall = ballJson(result.rows[0]);
+    const publishedBall = ballJson(storedBall);
     hub.publish(publishedBall);
     void processCommentary();
     void processSummary();
