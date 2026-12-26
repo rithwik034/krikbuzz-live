@@ -14,12 +14,17 @@ url.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
 url.searchParams.set('matchId', 'demo');
 url.searchParams.set('since', String(initial));
 const socket = new WebSocket(url);
-let lastSeq = initial, pongs = 0, balls = 0, heartbeat;
+let lastSeq = initial, pings = 0, pongs = 0, balls = 0, heartbeat;
 const started = Date.now();
+function ping() {
+  if (socket.readyState !== WebSocket.OPEN) return;
+  socket.send('ping');
+  pings++;
+}
 socket.on('open', () => {
   console.log(`Connected at delivery ${initial}; observing for ${durationMinutes} minutes.`);
-  socket.send('ping');
-  heartbeat = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send('ping'); }, 30000);
+  ping();
+  heartbeat = setInterval(ping, 30000);
 });
 socket.on('message', raw => {
   let event;
@@ -36,8 +41,10 @@ socket.on('message', raw => {
 });
 const timer = setTimeout(() => {
   const minimumPongs = Math.floor(durationMinutes * 60 / 30);
-  console.log(`Observed ${balls} ordered deliveries and ${pongs} heartbeat responses over ${Math.round((Date.now()-started)/1000)} seconds.`);
-  if (balls === 0 || pongs < minimumPongs) process.exitCode = 1;
+  console.log(`Observed ${balls} ordered deliveries and ${pongs} replies to ${pings} pings over ${Math.round((Date.now()-started)/1000)} seconds.`);
+  if (pings < minimumPongs) console.error('The client sent fewer pings than scheduled.');
+  if (pongs !== pings) console.error('Some heartbeat requests did not receive a reply within the observation window.');
+  if (balls === 0 || pings < minimumPongs || pongs !== pings) process.exitCode = 1;
   socket.close();
 }, durationMinutes * 60000);
 socket.on('close', (code, reason) => {

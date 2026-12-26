@@ -8,7 +8,7 @@ The simulator targets a new run every 2.4 seconds to provide headroom for variab
 
 ## How a ball reaches fans
 
-1. `server/index.js` starts a PostgreSQL transaction and locks the match row. It computes the delivery, assigns the next sequence number and stores the ball and its commentary job.
+1. `server/index.js` reads the match and its deliveries in one query, then computes the next ball. The PostgreSQL function in `server/schema.sql` locks the match row and checks the sequence and batting state. If the state is still current, it saves the ball, queues commentary and any innings summary, and settles eligible predictions in one transaction.
 2. After the transaction commits, the server sends the ball through `server/live-hub.js` to connected fans. The React interface applies each new sequence number once.
 3. The browser begins with a snapshot from `server/snapshot.js`: it includes the full current score, current scorecard, latest 50 balls and the latest sequence number.
 
