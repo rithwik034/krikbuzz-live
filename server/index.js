@@ -18,6 +18,7 @@ import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
 import { startSimulatorScheduler } from './simulator-scheduler.js';
+import { readSimulatorState } from './simulator-state.js';
 import { databaseOptions, preparePrivateSchema } from './database.js';
 import { PLAYER_NAMES } from '../client/match-display.js';
 
@@ -171,11 +172,10 @@ async function simulateBall(matchId = 'demo') {
     await timed('begin', () => client.query('BEGIN'));
     const match = (await timed('lock', () => client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [matchId]))).rows[0];
     if (!match) throw Object.assign(new Error('Match not found'), { code: 'MATCH_NOT_FOUND' });
-    const all = (await timed('history', () => client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings]))).rows;
+    const state = await timed('history', () => readSimulatorState(client, matchId, match.innings));
+    const all = state.deliveries;
     const score = summarizeBalls(all);
-    let firstInnings = match.innings % 2 === 0
-      ? (await timed('target', () => client.query('SELECT COALESCE(SUM(runs),0)::int AS runs FROM balls WHERE match_id=$1 AND innings=$2', [matchId, match.innings - 1]))).rows[0].runs
-      : null;
+    let firstInnings = state.target_runs;
     let innings = match.innings;
     let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
     if (score.legalBalls >= 120 || score.wickets >= 10 || (firstInnings !== null && score.runs > firstInnings)) {
@@ -186,7 +186,7 @@ async function simulateBall(matchId = 'demo') {
       firstInnings = innings % 2 === 0 ? score.runs : null;
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
-    const nextSeq = (await timed('sequence', () => client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId]))).rows[0].seq;
+    const nextSeq = state.next_seq;
     const generatedAt = new Date().toISOString();
     if (timingEnabled) generatedAtMonotonic = performance.now();
     const ball = makeDelivery();
