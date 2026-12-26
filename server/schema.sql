@@ -93,6 +93,47 @@ CREATE TABLE IF NOT EXISTS chat_attempts (
 );
 CREATE INDEX IF NOT EXISTS chat_attempts_user_match_time ON chat_attempts(user_id,match_id,created_at DESC);
 
+-- A single statement commits each simulated delivery before it is broadcast.
+-- Check the snapshot after acquiring the same lock used by predictions, so a
+-- concurrent simulator cannot publish a delivery based on stale match state.
+CREATE OR REPLACE FUNCTION store_simulated_delivery(
+  p_id text, p_expected_innings int, p_expected_striker int, p_expected_nonstriker int, p_expected_next int,
+  p_seq bigint, p_innings int, p_striker int, p_nonstriker int, p_next int,
+  p_runs int, p_wicket boolean, p_legal boolean, p_batter text, p_bowler text,
+  p_dismissal text, p_fielder text, p_generated timestamptz, p_over int, p_bucket text
+) RETURNS SETOF balls LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS $function$
+DECLARE
+  locked matches%ROWTYPE;
+  stored balls%ROWTYPE;
+BEGIN
+  SELECT * INTO locked FROM matches WHERE id=p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Match not found' USING ERRCODE='P0002'; END IF;
+  IF (locked.innings,locked.striker_index,locked.nonstriker_index,locked.next_batter_index)
+       IS DISTINCT FROM (p_expected_innings,p_expected_striker,p_expected_nonstriker,p_expected_next)
+     OR p_seq IS DISTINCT FROM (SELECT COALESCE(MAX(seq),0)+1 FROM balls WHERE match_id=p_id) THEN
+    RAISE EXCEPTION 'Match advanced during simulation' USING ERRCODE='40001';
+  END IF;
+  IF p_innings <> locked.innings AND p_innings <> locked.innings + 1 THEN
+    RAISE EXCEPTION 'Invalid innings transition';
+  END IF;
+  IF p_innings <> locked.innings THEN
+    INSERT INTO innings_summaries(match_id,innings) VALUES (p_id,locked.innings) ON CONFLICT DO NOTHING;
+  END IF;
+  UPDATE matches SET innings=p_innings,striker_index=p_striker,nonstriker_index=p_nonstriker,next_batter_index=p_next WHERE id=p_id;
+  INSERT INTO balls(match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name,generated_at,created_at)
+    VALUES (p_id,p_seq,p_innings,p_runs,p_wicket,p_legal,p_batter,p_runs,p_bowler,p_dismissal,p_fielder,p_generated,clock_timestamp())
+    RETURNING * INTO stored;
+  INSERT INTO ball_commentary(match_id,seq) VALUES(p_id,p_seq);
+  IF p_over IS NOT NULL THEN
+    UPDATE predictions SET points = CASE WHEN bucket=p_bucket THEN 10
+      WHEN ABS(array_position(ARRAY['0-5','6-10','11+']::text[],bucket) - array_position(ARRAY['0-5','6-10','11+']::text[],p_bucket)) = 1 THEN 3
+      ELSE 0 END
+      WHERE match_id=p_id AND innings=p_innings AND over_number=p_over AND points IS NULL;
+  END IF;
+  RETURN NEXT stored;
+END;
+$function$;
+
 INSERT INTO matches (id, home_team, away_team) VALUES ('demo', 'Mumbai Meteors', 'Bengaluru Blazers')
 ON CONFLICT (id) DO NOTHING;
 

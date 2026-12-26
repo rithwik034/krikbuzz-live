@@ -12,7 +12,7 @@
     "create:admin": "node scripts/create-admin.js",
     "check:database": "node scripts/check-database.js",
     "test": "node --test",
-    "test:postgres": "node --test test/real-postgres.integration.test.js test/concurrency-postgres.test.js test/database-postgres.integration.test.js",
+    "test:postgres": "node --test test/real-postgres.integration.test.js test/concurrency-postgres.test.js test/database-postgres.integration.test.js test/atomic-postgres.test.js",
     "test:provider": "node --test test/live-provider.integration.test.js"
   },
   "dependencies": {

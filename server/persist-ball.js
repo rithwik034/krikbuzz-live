@@ -27,3 +27,17 @@ export async function persistDelivery(client, { matchId, innings, nextState, seq
   if (rows.length !== 1) throw new Error('Match not found while storing delivery');
   return rows[0];
 }
+
+// A single autocommitted SQL statement locks, checks and stores the delivery,
+// including prediction settlement and any completed-innings summary job.
+export async function persistDeliveryAtomic(client, { matchId, expected, innings, nextState, seq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket }) {
+  const { rows } = await client.query(`SELECT * FROM store_simulated_delivery(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`, [
+    matchId, expected.innings, expected.striker_index, expected.nonstriker_index, expected.next_batter_index,
+    seq, innings, nextState.striker, nextState.nonstriker, nextState.nextBatter,
+    ball.runs, ball.wicket, ball.legal, batter, bowler, dismissal?.type ?? null,
+    dismissal?.fielder ?? null, generatedAt, scoredOver, bucket,
+  ]);
+  if (rows.length !== 1) throw new Error('Match not found while storing delivery');
+  return rows[0];
+}

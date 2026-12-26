@@ -11,14 +11,14 @@ import { makeDelivery, makeDismissal, dismissalFromRow, summarizeBalls, runBucke
 import { LiveHub } from './live-hub.js';
 import { createAuthRouter, requireRole } from './auth.js';
 import { createPredictionRouter } from './predictions.js';
-import { persistDelivery } from './persist-ball.js';
+import { persistDeliveryAtomic } from './persist-ball.js';
 import { createChatRouter } from './chat.js';
 import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
 import { startSimulatorScheduler } from './simulator-scheduler.js';
-import { readSimulatorState } from './simulator-state.js';
+import { readSimulatorContext } from './simulator-state.js';
 import { trustedProxyHops } from './proxy-config.js';
 import { databaseOptions, preparePrivateSchema } from './database.js';
 import { PLAYER_NAMES } from '../client/match-display.js';
@@ -177,24 +177,21 @@ async function simulateBall(matchId = 'demo') {
   }
   try {
     client = await timed('connect', () => pool.connect());
-    await timed('begin', () => client.query('BEGIN'));
-    const match = (await timed('lock', () => client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [matchId]))).rows[0];
+    const match = await timed('history', () => readSimulatorContext(client, matchId));
     if (!match) throw Object.assign(new Error('Match not found'), { code: 'MATCH_NOT_FOUND' });
-    const state = await timed('history', () => readSimulatorState(client, matchId, match.innings));
-    const all = state.deliveries;
+    const all = match.deliveries;
     const score = summarizeBalls(all);
-    let firstInnings = state.target_runs;
+    let firstInnings = match.target_runs;
     let innings = match.innings;
     let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
     if (score.legalBalls >= 120 || score.wickets >= 10 || (firstInnings !== null && score.runs > firstInnings)) {
-      await timed('summary', () => client.query('INSERT INTO innings_summaries(match_id,innings) VALUES ($1,$2) ON CONFLICT (match_id,innings) DO NOTHING', [matchId, innings]));
       innings += 1;
       // When the next ball starts a chase, the just-completed innings is
       // the target even though the match row still held the previous innings.
       firstInnings = innings % 2 === 0 ? score.runs : null;
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
-    const nextSeq = state.next_seq;
+    const nextSeq = match.next_seq;
     const generatedAt = new Date().toISOString();
     if (timingEnabled) generatedAtMonotonic = performance.now();
     const ball = makeDelivery();
@@ -210,17 +207,13 @@ async function simulateBall(matchId = 'demo') {
     const chaseWon = firstInnings !== null && currentRuns + ball.runs > firstInnings;
     const scoredOver = completedOver(legalBallsBefore, currentWickets, ball, chaseWon);
     const bucket = scoredOver === null ? null : runBucket(runsInCurrentOver(innings === match.innings ? [...all, ball] : [ball]));
-    const storedBall = await timed('persist', () => persistDelivery(client, { matchId, innings, nextState, seq:nextSeq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket }));
-    await timed('commit', () => client.query('COMMIT'));
+    const storedBall = await timed('persist', () => persistDeliveryAtomic(client, { matchId, expected:match, innings, nextState, seq:nextSeq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket }));
     const publishedBall = ballJson(storedBall);
     hub.publish(publishedBall);
     if (timingEnabled) console.log('Simulator timing (ms):', JSON.stringify({ ...timings, total: Math.round(performance.now() - startedAt), generationToPublish: Math.round(performance.now() - generatedAtMonotonic) }));
     void processCommentary();
     void processSummary();
     return publishedBall;
-  } catch (err) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
-    throw err;
   } finally { client?.release(); simulating.delete(matchId); }
 }
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not implemented' }));
