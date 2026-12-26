@@ -32,7 +32,13 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await preparePrivateSchema(pool);
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', trustedProxyHops());
+app.use((_req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/matches', createSnapshotRouter({ pool }));
 app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));

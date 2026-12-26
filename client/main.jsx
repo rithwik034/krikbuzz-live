@@ -116,15 +116,21 @@ function App() {
   const display = displayMatch(innings);
   useEffect(() => {
     if (!match) return;
-    let cancelled = false;
+    let cancelled = false, retry;
+    const controller = new AbortController();
     const requested = innings % 2 === 0 ? [innings - 1] : innings > 2 ? [innings - 2, innings - 1] : [];
-    if (!requested.length) { setMatchContext(null); return; }
-    Promise.all(requested.map(number => fetch(`/api/matches/demo/scorecard?innings=${number}`).then(response => {
-      if (!response.ok) throw new Error('Match context unavailable');
-      return response.json();
-    }))).then(cards => { if (!cancelled) setMatchContext({ forInnings:innings, cards }); })
-      .catch(() => { if (!cancelled) setMatchContext(null); });
-    return () => { cancelled = true; };
+    if (!requested.length) { setMatchContext(null); return () => controller.abort(); }
+    const loadContext = () => {
+      Promise.all(requested.map(number => fetch(`/api/matches/demo/scorecard?innings=${number}`, { signal:controller.signal }).then(response => {
+        if (!response.ok) throw new Error('Match context unavailable');
+        return response.json();
+      }))).then(cards => { if (!cancelled) setMatchContext({ forInnings:innings, cards }); })
+        .catch(() => {
+          if (!cancelled) { setMatchContext(null); retry = setTimeout(loadContext, 5000); }
+        });
+    };
+    loadContext();
+    return () => { cancelled = true; clearTimeout(retry); controller.abort(); };
   }, [match?.id, innings, connection]);
   useEffect(() => {
     if (!match) return;
