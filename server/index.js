@@ -39,7 +39,7 @@ const simulating = new Set();
 
 function ballJson(row) {
   return { type: 'ball', matchId: row.match_id, seq: Number(row.seq), innings: row.innings,
-    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, bowler: row.bowler_name, dismissal: dismissalFromRow(row), createdAt: row.created_at };
+    runs: row.runs, wicket: row.wicket, legal: row.legal, batter: row.batter_name, batterRuns: row.batter_runs, bowler: row.bowler_name, dismissal: dismissalFromRow(row), generatedAt: row.generated_at, createdAt: row.created_at };
 }
 function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -62,12 +62,17 @@ function parseSequence(value) {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+app.get('/api/clock', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json({ serverTime: Date.now() });
+});
+
 app.get('/api/health', async (_req, res) => {
   try {
-    const { rows } = await pool.query("SELECT MAX(created_at) AS latest FROM balls WHERE match_id='demo'");
+    const { rows } = await pool.query("SELECT MAX(created_at) AS latest, clock_timestamp() AS database_time FROM balls WHERE match_id='demo'");
     const latest = rows[0].latest;
     const simulatorEnabled = process.env.DISABLE_SIMULATOR !== '1';
-    const fresh = latest != null && Date.now() - new Date(latest).getTime() < 15000;
+    const age = latest == null ? Infinity : new Date(rows[0].database_time).getTime() - new Date(latest).getTime();
+    const fresh = age >= 0 && age < 15000;
     const healthy = !simulatorEnabled || fresh;
     res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', database: 'connected', simulator: !simulatorEnabled ? 'disabled' : fresh ? 'active' : 'waiting', latestDelivery: latest });
   } catch {
@@ -170,6 +175,7 @@ async function simulateBall(matchId = 'demo') {
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
     const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
+    const generatedAt = new Date().toISOString();
     const ball = makeDelivery();
     const battingTeam = innings % 2 === 1 ? match.home_team : match.away_team;
     const batter = `${battingTeam} · ${PLAYER_NAMES[batting.striker - 1]}`;
@@ -179,7 +185,7 @@ async function simulateBall(matchId = 'demo') {
     const dismissal = makeDismissal(ball, bowler, PLAYER_NAMES.map(name => `${bowlingTeam} · ${name}`));
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,clock_timestamp()) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name,generated_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,clock_timestamp()) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null, generatedAt]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     const currentRuns = innings === match.innings ? score.runs : 0;
     const currentWickets = innings === match.innings ? score.wickets : 0;

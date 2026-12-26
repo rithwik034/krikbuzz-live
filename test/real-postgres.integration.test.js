@@ -121,6 +121,7 @@ test('real PostgreSQL: signup, prediction, leaderboard, chat safety and replay',
   const simulated = await response.json();
   assert.equal(simulated.ball.matchId, matchId);
   assert.equal(simulated.ball.seq, 7);
+  assert.ok(Number.isFinite(Date.parse(simulated.ball.generatedAt)), 'simulated delivery includes generation time');
   assert.match(simulated.ball.batter, /^Test A · /);
   assert.match(simulated.ball.bowler, /^Test B · /);
   assert.equal(simulated.ball.batterRuns, simulated.ball.runs);

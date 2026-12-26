@@ -40,7 +40,7 @@ The service worker caches the app shell, not private API responses. After an onl
 
 ## Tests and limits
 
-The latest local run passed 43 automated tests, with three opt-in tests skipped in that run, and the production build. The two separate real PostgreSQL tests and one real-provider moderation test passed. `scripts/check-live.js` checked 50 local clients and replay; time measurements require synchronized clocks. The updated interface still needs a complete browser walkthrough. Docker container startup, actual-device testing and the required public-link test have not been run.
+An earlier local run passed the automated suite, real PostgreSQL tests and a real-provider moderation test. `scripts/check-live.js` checks 50 clients, ordered replay and generation-to-arrival timing with bounded clock uncertainty; it can report an inconclusive result. Public-link performance, Docker container startup and actual-device testing still need verification.
 
 One server process owns the simulator, replay hub and background workers. Running multiple uncoordinated instances would duplicate deliveries and fail to distribute events across all fans. At much larger scale, use coordinated simulator/job ownership, shared event distribution such as Redis, pooled database connections, capacity tests and monitoring. The current design is not proven at 100,000 users. A failed AI commentary request can delay later pending commentary while retries back off, and provider quota and availability remain risks. The offline and voice features also need device-level testing.
 

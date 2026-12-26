@@ -12,7 +12,7 @@ For the Supabase database configuration on this branch, see [Supabase setup](dep
 4. Run `npm test` for the current score calculation checks. Run `npm run build` to build the frontend; `npm start` serves that build with the API.
 5. To run the opt-in integration test against the configured PostgreSQL database in PowerShell, run `$env:RUN_POSTGRES_TESTS='1'` followed by `npm run test:postgres`. It creates uniquely named temporary test records, removes them afterward, disables the simulator, and does not call the AI provider. Use a dedicated development database.
 6. To test real AI moderation through the HTTP API, run `$env:RUN_PROVIDER_TESTS='1'` followed by `npm run test:provider`. This sends two synthetic messages to the configured Groq service, uses temporary database records, and removes them afterward. This consumes provider quota; use a development database and a suitable test account.
-7. To check live delivery and replay for 50 clients, run `node scripts/check-live.js http://127.0.0.1:3000` while the simulator is running. After deployment, replace the address with the public HTTPS origin. The timing check compares the client clock with the database timestamp and requires synchronized clocks; run it from an appropriate network and repeat if necessary. This test does not prove availability over time.
+7. To check live delivery and replay for 50 clients, run `node scripts/check-live.js http://127.0.0.1:3000` while the simulator is running. After deployment, replace the address with the public HTTPS origin. It measures the time from ball generation to arrival using clock-offset bounds; it reports inconclusive when uncertainty prevents a reliable decision. This test does not prove availability over time.
 
 ## Feature status
 

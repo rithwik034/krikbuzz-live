@@ -1,0 +1,22 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { assessTiming } from '../scripts/live-timing.js';
+
+const sample = (start, end, server) => ({ start, end, server, monoStart:start, monoEnd:end });
+
+test('clock uncertainty bounds the worst delivery delay without assuming symmetric network time', () => {
+  const samples = [sample(1000, 1100, 2600), sample(2000, 2100, 3600)];
+  const delivery = [{ at:1500, mono:1500, generatedAt:2800 }];
+  const result = assessTiming(samples, delivery, 4);
+  assert.equal(result.status, 'pass');
+  assert.deepEqual([result.lower, result.upper], [199, 301]);
+  assert.equal(assessTiming(samples, [{ at:2300, mono:2300, generatedAt:2800 }], 4).status, 'inconclusive');
+  assert.equal(assessTiming(samples, [{ at:2600, mono:2600, generatedAt:2800 }], 4).status, 'fail');
+  assert.equal(assessTiming(samples, delivery, 1000).status, 'fail');
+});
+
+test('inconsistent or shifted clocks do not produce a passing result', () => {
+  assert.equal(assessTiming([sample(1000,1100,2600), sample(2000,2100,5000)], [{ at:1500,mono:1500,generatedAt:2800 }], 4).status, 'inconclusive');
+  assert.equal(assessTiming([sample(1000,1100,2600), sample(2000,2100,3600)], [{ at:1500,mono:1800,generatedAt:2800 }], 4).status, 'inconclusive');
+  assert.equal(assessTiming([sample(1000,1100,2600), sample(2000,2100,3600)], [{ at:1500,mono:1500,generatedAt:NaN }], 4).status, 'inconclusive');
+});

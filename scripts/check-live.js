@@ -1,9 +1,18 @@
 import { WebSocket } from 'ws';
+import { assessTiming } from './live-timing.js';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:3000');
 if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.pathname !== '/') throw new Error('Provide an HTTP(S) origin such as https://example.com');
 const wsBase = new URL('/ws', base);
 wsBase.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
+async function sampleClock() {
+  const start = Date.now(), monoStart = performance.now();
+  const response = await fetch(new URL('/api/clock', base), { cache:'no-store' });
+  if (!response.ok) throw new Error('Server clock unavailable. Restart the updated app and retry.');
+  const { serverTime } = await response.json();
+  return { start, monoStart, end:Date.now(), monoEnd:performance.now(), server:serverTime };
+}
+const samples = [await sampleClock(), await sampleClock(), await sampleClock()];
 const snapshot = await fetch(new URL('/api/matches/demo/snapshot', base));
 if (!snapshot.ok) throw new Error(`Snapshot failed: HTTP ${snapshot.status}`);
 const cursor = (await snapshot.json()).match.lastSeq;
@@ -22,7 +31,7 @@ function connect(index, since) {
     if (!Number.isSafeInteger(seq) || seq <= 0) { socketError = 'Invalid ball sequence'; return; }
     const previous = [...map.keys()].at(-1) ?? since;
     if (seq !== previous + 1) { socketError = `Missing or out-of-order delivery for fan ${index + 1}`; return; }
-    map.set(seq, { at:Date.now(), createdAt:Date.parse(message.createdAt) });
+    map.set(seq, { at:Date.now(), mono:performance.now(), generatedAt:Date.parse(message.generatedAt) });
   });
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket connection timed out')), 10000);
@@ -45,18 +54,18 @@ try {
     const sequences = [...seen[0].keys()].filter(seq => seen.every(map => map.has(seq)));
     return sequences.length >= 3 ? sequences.slice(0, 3) : null;
   });
-  let maxSpread = 0, maxAge = -Infinity, minAge = Infinity;
+  let maxSpread = 0;
+  const deliveries = [];
   for (const seq of common) {
     const arrivals = seen.map(map => map.get(seq));
-    maxSpread = Math.max(maxSpread, Math.max(...arrivals.map(item => item.at)) - Math.min(...arrivals.map(item => item.at)));
-    for (const item of arrivals) {
-      if (!Number.isFinite(item.createdAt)) throw new Error('Missing delivery timestamp');
-      const age = item.at - item.createdAt; maxAge = Math.max(maxAge, age); minAge = Math.min(minAge, age);
-    }
+    maxSpread = Math.max(maxSpread, Math.max(...arrivals.map(item => item.mono)) - Math.min(...arrivals.map(item => item.mono)));
+    deliveries.push(...arrivals);
   }
-  console.log(`50 clients received ${common.length} shared deliveries; maximum arrival spread: ${maxSpread} ms.`);
-  console.log(`Measured delivery age: ${minAge}–${maxAge} ms (requires client/server clocks to be synchronized).`);
-  if (maxSpread >= 1000 || minAge < -1000 || maxAge >= 1000) throw new Error('Delivery timing did not meet the one-second check, or clocks differ');
+  samples.push(await sampleClock(), await sampleClock(), await sampleClock());
+  const timing = assessTiming(samples, deliveries, maxSpread);
+  console.log(`50 clients received ${common.length} shared deliveries; maximum arrival spread: ${maxSpread.toFixed(1)} ms.`);
+  if (Number.isFinite(timing.lower)) console.log(`Worst generation-to-arrival delay is between ${Math.max(0, Math.floor(timing.lower))} and ${Math.ceil(timing.upper)} ms (including clock uncertainty).`);
+  else console.log(`Timing ${timing.status}: ${timing.reason}`);
   const closed = new Promise(resolve => connected[0].once('close', resolve));
   connected[0].close();
   await closed;
@@ -65,6 +74,8 @@ try {
   await connect(0, lastSeen);
   await waitFor(() => seen[0].has(lastSeen + 1) && seen[0].has(lastSeen + 2));
   console.log('Reconnect replay delivered both missed balls in order.');
+  if (timing.status !== 'pass') throw new Error(`One-second timing ${timing.status}. ${timing.reason || 'Review the delay bounds above.'}`);
+  console.log('All measured generation-to-arrival delays were below one second.');
 } finally {
   for (const fan of fans) fan.terminate();
 }
