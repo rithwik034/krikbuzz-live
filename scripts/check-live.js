@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { assessTiming, summarizeCadence } from './live-timing.js';
+import { assessTiming, summarizeCadence, sharedDeliveriesAfter } from './live-timing.js';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:3000');
 if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.pathname !== '/') throw new Error('Provide an HTTP(S) origin such as https://example.com');
@@ -52,11 +52,17 @@ async function waitFor(test, timeoutMs = 30000) {
   throw new Error('Timed out waiting for live deliveries');
 }
 try {
+  const setupStarted = performance.now();
   const connected = await Promise.all(Array.from({ length:50 }, (_, index) => connect(index, cursor)));
-  const common = await waitFor(() => {
-    const sequences = [...seen[0].keys()].filter(seq => seen.every(map => map.has(seq)));
-    return sequences.length >= ballCount ? sequences.slice(0, ballCount) : null;
-  }, Math.max(30000, ballCount * 6000 + 10000));
+  // Connections can open at different times and replay deliveries generated
+  // during setup. Wait for every client to catch up to a common snapshot,
+  // then measure deliveries generated after that point as live traffic.
+  const barrierResponse = await fetch(new URL('/api/matches/demo/snapshot', base));
+  if (!barrierResponse.ok) throw new Error(`Synchronization snapshot failed: HTTP ${barrierResponse.status}`);
+  const barrier = (await barrierResponse.json()).match.lastSeq;
+  await waitFor(() => barrier <= cursor || seen.every(map => map.has(barrier)));
+  console.log(`50 clients connected and caught up in ${(performance.now() - setupStarted).toFixed(0)} ms.`);
+  const common = await waitFor(() => sharedDeliveriesAfter(seen, barrier, ballCount), Math.max(30000, ballCount * 6000 + 10000));
   let maxSpread = 0;
   const deliveries = [];
   for (const seq of common) {

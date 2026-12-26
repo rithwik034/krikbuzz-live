@@ -31,3 +31,11 @@ export function summarizeCadence(generated, limit = 3000) {
   if (gaps.some(gap => gap < 0)) return null;
   return { count:gaps.length, min:Math.min(...gaps), max:Math.max(...gaps), overLimit:gaps.filter(gap => gap > limit).length };
 }
+
+// Only compare balls generated after all clients have caught up to the same
+// snapshot. Earlier deliveries measure connection/replay time instead.
+export function sharedDeliveriesAfter(maps, barrier, count) {
+  if (!maps.length) return null;
+  const sequences = [...maps[0].keys()].filter(seq => seq > barrier && maps.every(map => map.has(seq)));
+  return sequences.length >= count ? sequences.slice(0, count) : null;
+}

@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessTiming, summarizeCadence } from '../scripts/live-timing.js';
+import { assessTiming, summarizeCadence, sharedDeliveriesAfter } from '../scripts/live-timing.js';
+
+test('live timing excludes setup replay and waits for every client', () => {
+  const first = new Map([[10, {}], [11, {}], [12, {}], [13, {}]]);
+  const second = new Map([[10, {}], [11, {}], [12, {}]]);
+  assert.equal(sharedDeliveriesAfter([first, second], 11, 2), null);
+  second.set(13, {});
+  assert.deepEqual(sharedDeliveriesAfter([first, second], 11, 2), [12, 13]);
+  assert.equal(sharedDeliveriesAfter([], 11, 2), null);
+});
 
 const sample = (start, end, server) => ({ start, end, server, monoStart:start, monoEnd:end });
 
