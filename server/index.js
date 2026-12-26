@@ -156,28 +156,39 @@ async function simulateBall(matchId = 'demo') {
   if (simulating.has(matchId)) return null;
   simulating.add(matchId);
   let client;
+  const timingEnabled = process.env.SIMULATOR_TIMING === '1';
+  const timings = {};
+  const startedAt = performance.now();
+  let generatedAtMonotonic;
+  async function timed(label, operation) {
+    if (!timingEnabled) return operation();
+    const start = performance.now();
+    try { return await operation(); }
+    finally { timings[label] = Math.round(performance.now() - start); }
+  }
   try {
-    client = await pool.connect();
-    await client.query('BEGIN');
-    const match = (await client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [matchId])).rows[0];
+    client = await timed('connect', () => pool.connect());
+    await timed('begin', () => client.query('BEGIN'));
+    const match = (await timed('lock', () => client.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [matchId]))).rows[0];
     if (!match) throw Object.assign(new Error('Match not found'), { code: 'MATCH_NOT_FOUND' });
-    const all = (await client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings])).rows;
+    const all = (await timed('history', () => client.query('SELECT * FROM balls WHERE match_id=$1 AND innings=$2 ORDER BY seq', [matchId, match.innings]))).rows;
     const score = summarizeBalls(all);
     let firstInnings = match.innings % 2 === 0
-      ? (await client.query('SELECT COALESCE(SUM(runs),0)::int AS runs FROM balls WHERE match_id=$1 AND innings=$2', [matchId, match.innings - 1])).rows[0].runs
+      ? (await timed('target', () => client.query('SELECT COALESCE(SUM(runs),0)::int AS runs FROM balls WHERE match_id=$1 AND innings=$2', [matchId, match.innings - 1]))).rows[0].runs
       : null;
     let innings = match.innings;
     let batting = { striker: match.striker_index, nonstriker: match.nonstriker_index, nextBatter: match.next_batter_index };
     if (score.legalBalls >= 120 || score.wickets >= 10 || (firstInnings !== null && score.runs > firstInnings)) {
-      await client.query('INSERT INTO innings_summaries(match_id,innings) VALUES ($1,$2) ON CONFLICT (match_id,innings) DO NOTHING', [matchId, innings]);
+      await timed('summary', () => client.query('INSERT INTO innings_summaries(match_id,innings) VALUES ($1,$2) ON CONFLICT (match_id,innings) DO NOTHING', [matchId, innings]));
       innings += 1;
       // When the next ball starts a chase, the just-completed innings is
       // the target even though the match row still held the previous innings.
       firstInnings = innings % 2 === 0 ? score.runs : null;
       batting = { striker: 1, nonstriker: 2, nextBatter: 3 };
     }
-    const nextSeq = (await client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId])).rows[0].seq;
+    const nextSeq = (await timed('sequence', () => client.query('SELECT COALESCE(MAX(seq),0)+1 AS seq FROM balls WHERE match_id=$1', [matchId]))).rows[0].seq;
     const generatedAt = new Date().toISOString();
+    if (timingEnabled) generatedAtMonotonic = performance.now();
     const ball = makeDelivery();
     const battingTeam = innings % 2 === 1 ? match.home_team : match.away_team;
     const batter = `${battingTeam} · ${PLAYER_NAMES[batting.striker - 1]}`;
@@ -191,10 +202,11 @@ async function simulateBall(matchId = 'demo') {
     const chaseWon = firstInnings !== null && currentRuns + ball.runs > firstInnings;
     const scoredOver = completedOver(legalBallsBefore, currentWickets, ball, chaseWon);
     const bucket = scoredOver === null ? null : runBucket(runsInCurrentOver(innings === match.innings ? [...all, ball] : [ball]));
-    const storedBall = await persistDelivery(client, { matchId, innings, nextState, seq:nextSeq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket });
-    await client.query('COMMIT');
+    const storedBall = await timed('persist', () => persistDelivery(client, { matchId, innings, nextState, seq:nextSeq, ball, batter, bowler, dismissal, generatedAt, scoredOver, bucket }));
+    await timed('commit', () => client.query('COMMIT'));
     const publishedBall = ballJson(storedBall);
     hub.publish(publishedBall);
+    if (timingEnabled) console.log('Simulator timing (ms):', JSON.stringify({ ...timings, total: Math.round(performance.now() - startedAt), generationToPublish: Math.round(performance.now() - generatedAtMonotonic) }));
     void processCommentary();
     void processSummary();
     return publishedBall;
