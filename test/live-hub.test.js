@@ -39,6 +39,41 @@ test('paged replay catches up in order while live deliveries arrive', async () =
   assert.deepEqual(fan.received, Array.from({ length: 1003 }, (_, i) => i + 1));
 });
 
+test('simultaneous subscribers share an in-flight page and receive buffered live balls', async () => {
+  let resolvePage, calls = 0;
+  const hub = new LiveHub({ readPage: () => { calls++; return new Promise(resolve => { resolvePage = resolve; }); }, send });
+  const fans = Array.from({ length: 50 }, socket);
+  const subscriptions = fans.map(fan => hub.subscribe(fan, 'demo', 0));
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  hub.publish(ball(2));
+  resolvePage([ball(1), ball(2)]);
+  await Promise.all(subscriptions);
+  hub.publish(ball(3));
+  for (const fan of fans) assert.deepEqual(fan.received, [1, 2, 3]);
+  assert.equal(hub.pendingPages.size, 0);
+  const other = socket();
+  const next = hub.subscribe(other, 'demo', 0);
+  await Promise.resolve();
+  assert.equal(calls, 2, 'a later subscriber must read fresh history');
+  resolvePage([ball(1), ball(2), ball(3)]);
+  await next;
+  assert.deepEqual(other.received, [1, 2, 3]);
+});
+
+test('failed shared replay reads remove all subscribers and can be retried', async () => {
+  let rejectPage, calls = 0;
+  const hub = new LiveHub({ readPage: () => { calls++; return new Promise((_resolve, reject) => { rejectPage = reject; }); }, send });
+  const attempts = [hub.subscribe(socket(), 'demo', 0), hub.subscribe(socket(), 'demo', 0)];
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  rejectPage(new Error('database unavailable'));
+  const results = await Promise.allSettled(attempts);
+  assert.ok(results.every(result => result.status === 'rejected'));
+  assert.equal(hub.clients.size, 0);
+  assert.equal(hub.pendingPages.size, 0);
+});
+
 test('fans only receive their match and are removed on disconnect', async () => {
   const hub = new LiveHub({ readHistory: async () => [], send });
   const a = socket(), b = socket();

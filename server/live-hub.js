@@ -6,6 +6,21 @@ export class LiveHub {
     this.readPage = readPage;
     this.send = send;
     this.clients = new Set();
+    this.pendingPages = new Map();
+  }
+
+  // Share only an in-flight read, not a stale cached page. Each subscriber is
+  // already buffering newly published deliveries before this query begins.
+  async readSharedPage(matchId, lastSeq) {
+    const key = JSON.stringify([matchId, lastSeq]);
+    let request = this.pendingPages.get(key);
+    if (!request) {
+      request = Promise.resolve().then(() => this.readPage(matchId, lastSeq));
+      this.pendingPages.set(key, request);
+      const remove = () => { if (this.pendingPages.get(key) === request) this.pendingPages.delete(key); };
+      request.then(remove, remove);
+    }
+    return request;
   }
 
   async subscribe(socket, matchId, lastSeq) {
@@ -19,7 +34,7 @@ export class LiveHub {
       // offline history from being materialized as one array per connection.
       let replay;
       do {
-        replay = this.readPage ? await this.readPage(matchId, client.lastSeq) : await this.readHistory(matchId, lastSeq);
+        replay = this.readPage ? await this.readSharedPage(matchId, client.lastSeq) : await this.readHistory(matchId, lastSeq);
         if (client.closed) return;
         for (const ball of replay) {
           if (ball.seq > client.lastSeq) {

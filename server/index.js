@@ -179,7 +179,7 @@ async function simulateBall(matchId = 'demo') {
     const dismissal = makeDismissal(ball, bowler, PLAYER_NAMES.map(name => `${bowlingTeam} · ${name}`));
     const nextState = nextBattingState(batting, ball, legalBallsBefore);
     await client.query('UPDATE matches SET innings=$1,striker_index=$2,nonstriker_index=$3,next_batter_index=$4 WHERE id=$5', [innings, nextState.striker, nextState.nonstriker, nextState.nextBatter, matchId]);
-    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null]);
+    const result = await client.query('INSERT INTO balls (match_id,seq,innings,runs,wicket,legal,batter_name,batter_runs,bowler_name,dismissal_type,fielder_name,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,clock_timestamp()) RETURNING *', [matchId, nextSeq, innings, ball.runs, ball.wicket, ball.legal, batter, ball.runs, bowler, dismissal?.type ?? null, dismissal?.fielder ?? null]);
     await client.query('INSERT INTO ball_commentary(match_id,seq) VALUES ($1,$2)', [matchId, nextSeq]);
     const currentRuns = innings === match.innings ? score.runs : 0;
     const currentWickets = innings === match.innings ? score.wickets : 0;
