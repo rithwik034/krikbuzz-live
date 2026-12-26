@@ -1,8 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerFromScore, answerNamedBatter, classifyQuestion, generateCommentary } from '../server/ai.js';
+import { answerFromScore, answerNamedBatter, answerPreviousInnings, previousInningsQuestion, classifyQuestion, generateCommentary } from '../server/ai.js';
 
 const reply = value => async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(value) } }] }) });
+test('previous innings questions use only recorded previous-innings data', () => {
+  const balls = [{runs:4,wicket:false,legal:true,batter_name:'Team · A',batter_runs:4,bowler_name:'B'}, {runs:0,wicket:true,legal:true,batter_name:'Team · A',batter_runs:0,bowler_name:'B'}];
+  assert.equal(previousInningsQuestion('What was the score in the previous innings?'), 'score');
+  assert.equal(previousInningsQuestion('Who was the top scorer in the last innings?'), 'top_scorer');
+  assert.equal(previousInningsQuestion('What was the score in the previous match?'), null);
+  assert.match(answerPreviousInnings('score', balls), /4 runs for 1 wicket after 0\.2 overs/);
+  assert.match(answerPreviousInnings('top_scorer', balls), /Team · A.*4 runs/);
+  assert.match(answerPreviousInnings('score', []), /No deliveries/);
+  assert.match(answerPreviousInnings('top_scorer', [{...balls[0], batter_name:null}]), /incomplete/);
+});
 test('named batter answers are computed from recorded deliveries and reject ambiguity', () => {
   const rows = [
     { batter_name:'Mumbai · Aarav Shah', batter_runs:4, legal:true },
@@ -33,6 +43,13 @@ test('named-player questions cannot be reclassified as a team statistic', async 
     assert.equal(await classifyQuestion(question, { apiKey: 'test', fetchFn: reply({ intent }) }), intent, question);
   }
   assert.equal(await classifyQuestion('How many runs have been scored?', { apiKey: 'test', fetchFn: reply({ intent: 'wickets' }) }), 'unsupported');
+});
+test('precisely recognized team questions remain answerable during provider outages', async () => {
+  const offline = { apiKey:'test', fetchFn:async () => { throw new Error('offline'); } };
+  assert.equal(await classifyQuestion('What is the current score?', offline), 'score');
+  assert.equal(await classifyQuestion('How many wickets have fallen?', offline), 'wickets');
+  assert.equal(await classifyQuestion('What was the score in the previous match?', offline), 'unsupported');
+  assert.equal(await classifyQuestion('How many runs did Aarav score?', offline), 'unsupported');
 });
 test('recognizes current top scorer questions without answering other matches or named players', async () => {
   const options = { apiKey: 'test', fetchFn: reply({ intent: 'top_scorer' }) };

@@ -8,6 +8,7 @@ import { mergeSummary } from './summary.js';
 import { displayMatch, matchResult } from './match-display.js';
 import { groupOvers } from './overs.js';
 import { shortPlayerName, stripTeamPrefixes } from './player-display.js';
+import { startHeartbeat } from './heartbeat.js';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -39,7 +40,7 @@ function App() {
   const initialized = useRef(false);
 
   useEffect(() => {
-    let stopped = false, socket, retry;
+    let stopped = false, socket, retry, stopHeartbeat;
     async function connect() {
       try {
         // The snapshot bootstraps a new client only. On reconnect, retain the
@@ -60,6 +61,7 @@ function App() {
         socket.onopen = () => {
           setError('');
           setConnection('Live');
+          stopHeartbeat = startHeartbeat(socket);
           fetch(`/api/matches/demo/commentary?since=${Math.max(0, latest.current - 50)}`)
             .then(response => { if (!response.ok) throw new Error('Commentary unavailable'); return response.json(); })
             .then(data => { if (!stopped) setCommentary(previous => Object.fromEntries(Object.entries({ ...previous, ...Object.fromEntries(data.commentary.map(item => [item.seq, item.text])) }).filter(([seq]) => Number(seq) > latest.current - 50))); })
@@ -67,6 +69,7 @@ function App() {
         };
         socket.onmessage = event => {
           const ball = JSON.parse(event.data);
+          if (ball.type === 'pong') return;
           if (ball.type === 'commentary') { setCommentary(previous => Object.fromEntries(Object.entries({ ...previous, [ball.seq]: ball.text }).filter(([seq]) => Number(seq) > latest.current - 50))); return; }
           if (ball.type === 'summary') { setSummary(previous => mergeSummary(previous, ball)); return; }
           if (ball.type !== 'ball') { setLiveEvent(ball); return; }
@@ -77,7 +80,7 @@ function App() {
           setMatch(previous => applyBall(previous, ball));
           setScorecard(previous => previous ? applyScorecard(previous, ball) : previous);
         };
-        socket.onclose = () => { if (!stopped) { setError('The live match service is unavailable.'); setConnection('Reconnecting'); retry = setTimeout(connect, 2000); } };
+        socket.onclose = () => { stopHeartbeat?.(); if (!stopped) { setError('The live match service is unavailable.'); setConnection('Reconnecting'); retry = setTimeout(connect, 2000); } };
         socket.onerror = () => socket.close();
       } catch (err) {
         if (!stopped) {
@@ -96,7 +99,7 @@ function App() {
       }
     }
     connect();
-    return () => { stopped = true; clearTimeout(retry); socket?.close(); };
+    return () => { stopped = true; clearTimeout(retry); stopHeartbeat?.(); socket?.close(); };
   }, []);
 
   useEffect(() => {

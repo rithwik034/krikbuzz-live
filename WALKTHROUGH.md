@@ -1,6 +1,6 @@
 # Krikbuzz Live walkthrough notes
 
-Use these notes to study the actual code before the interview. The match and player names are simulated, and the app is not yet publicly deployed.
+Use these notes to study the actual code before the interview. The match and player names are simulated. The demo is deployed at https://krikbuzz-live-604n.onrender.com/ using Render and Supabase.
 
 ## What the app does
 
@@ -24,11 +24,11 @@ The WebSocket URL includes the last sequence number the client has seen. The hub
 
 Passwords are hashed with bcrypt; the app issues signed JWT tokens and looks up each account's current role on the server. Admin-only simulation checks the stored role. Chat messages go through Groq moderation before storage. If moderation is unavailable, the server rejects the message. It uses a short locked database transaction to enforce at most five valid message attempts per ten seconds per user and match, including concurrent requests; rejected messages and moderation failures count toward that limit.
 
-Authentication and match-question requests also have per-IP and global limits. These are held in the single server process, reset on restart and are not shared across replicas. The Compose setup trusts its one Caddy proxy; trusted-proxy settings must match the real network topology.
+Authentication and match-question requests also have per-IP and global limits. These are held in the single server process, reset on restart and are not shared across replicas. Render and the Compose setup trust one proxy hop; trusted-proxy settings must match the real network topology. Account signup does not verify email ownership.
 
 ## How the AI is grounded
 
-For supported questions, the app derives numbers from stored balls. The model can classify a limited set of team-score questions; the server checks the question against allowed intent patterns and builds the actual answer. Selected named-batter questions are answered from recorded current-innings figures. Unsupported or ambiguous questions are refused. Top scorers and batter figures are withheld when needed data is incomplete. Natural-language coverage remains limited.
+For supported questions, the app derives numbers from stored balls. The model can classify a limited set of team-score questions; the server checks the question against allowed intent patterns and builds the actual answer. Clearly recognized score questions fall back to their known meaning if the model is unavailable. Selected named-batter questions and explicitly phrased previous-innings questions use recorded figures. Unsupported or ambiguous questions are refused. Top scorers and batter figures are withheld when needed data is incomplete. Natural-language coverage remains limited.
 
 Commentary is generated in the background. A validator permits only short statements supported by the delivery's recorded runs and wicket data; it rejects unsupported player, shot and direction claims. A valid line can be reused for identical delivery facts. If the provider is unavailable or its output fails validation, commentary waits for retry and the score keeps updating.
 
@@ -40,8 +40,8 @@ The service worker caches the app shell, not private API responses. After an onl
 
 ## Tests and limits
 
-An earlier local run passed the automated suite, real PostgreSQL tests and a real-provider moderation test. `scripts/check-live.js` checks 50 clients, ordered replay and generation-to-arrival timing with bounded clock uncertainty; it can report an inconclusive result. Public-link performance, Docker container startup and actual-device testing still need verification.
+The public link passed a short 50-client delivery and ordered replay check, and signup, login, prediction, chat and selected questions were exercised through the deployed API. `scripts/check-live.js` measures generation-to-arrival timing with bounded clock uncertainty and can report an inconclusive result. Sustained public performance, Docker container startup and actual-device testing still need verification.
 
 One server process owns the simulator, replay hub and background workers. Running multiple uncoordinated instances would duplicate deliveries and fail to distribute events across all fans. At much larger scale, use coordinated simulator/job ownership, shared event distribution such as Redis, pooled database connections, capacity tests and monitoring. The current design is not proven at 100,000 users. A failed AI commentary request can delay later pending commentary while retries back off, and provider quota and availability remain risks. The offline and voice features also need device-level testing.
 
-The user must complete any hosting account registration. Free hosting, AI quotas and service uptime need verification; local success does not prove the public link will stay available until 31 January. OpenAI Codex helped write and test the app; review the repository and understand the code before submitting.
+Active viewers send WebSocket heartbeats, but Render's free service sleeps after inactivity and pauses the simulator. Free-tier quotas and service uptime need monitoring; a successful test does not prove availability until the submission deadline. OpenAI Codex helped write and test the app; review the repository and understand the code before submitting.

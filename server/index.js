@@ -19,6 +19,7 @@ import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
 import { startSimulatorScheduler } from './simulator-scheduler.js';
 import { readSimulatorState } from './simulator-state.js';
+import { trustedProxyHops } from './proxy-config.js';
 import { databaseOptions, preparePrivateSchema } from './database.js';
 import { PLAYER_NAMES } from '../client/match-display.js';
 
@@ -31,13 +32,13 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 await preparePrivateSchema(pool);
 await pool.query(await readFile(join(root, 'server/schema.sql'), 'utf8'));
 const app = express();
-if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+app.set('trust proxy', trustedProxyHops());
 app.use(express.json({ limit: '16kb' }));
 app.use('/api/matches', createSnapshotRouter({ pool }));
 app.use('/api/auth', createAuthRouter({ pool, secret: process.env.JWT_SECRET }));
 app.use('/api/matches', createPredictionRouter({ pool, secret: process.env.JWT_SECRET }));
 const server = createServer(app);
-const sockets = new WebSocketServer({ noServer: true });
+const sockets = new WebSocketServer({ noServer: true, maxPayload:1024 });
 const simulating = new Set();
 
 function ballJson(row) {
@@ -148,6 +149,7 @@ server.on('upgrade', (req, socket, head) => {
   sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws, url));
 });
 sockets.on('connection', async (ws, url) => {
+  ws.on('message', data => { if (data.toString() === 'ping') send(ws, { type:'pong' }); });
   try {
     await hub.subscribe(ws, url.searchParams.get('matchId'), parseSequence(url.searchParams.get('since')));
   } catch (err) { console.error('WebSocket replay failed:', err.message); ws.close(1011, 'Replay unavailable'); }
