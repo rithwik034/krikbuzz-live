@@ -4,7 +4,7 @@ Use these notes to study the actual code before the interview. The match and pla
 
 ## What the app does
 
-The server generates a ball for the match `demo` about every three seconds. The continuous stream is presented as a series of two-innings matches; a chase finishes when the target is reached, and a new match follows. Previously recorded deliveries are retained and older chases are not rewritten. Fans can follow the score and scorecards, predict a future over, use moderated chat, and ask questions about recorded match data. Optional features include three AI-selected innings highlights, a saved offline scorecard and browser-supported voice input.
+The simulator targets a new run every 2.4 seconds to provide headroom for variable database latency; network stalls can still delay deliveries. The continuous stream is presented as a series of two-innings matches; a chase finishes when the target is reached, and a new match follows. Previously recorded deliveries are retained and older chases are not rewritten. Fans can follow the score and scorecards, predict a future over, use moderated chat, and ask questions about recorded match data. Optional features include three AI-selected innings highlights, a saved offline scorecard and browser-supported voice input.
 
 ## How a ball reaches fans
 
@@ -18,7 +18,7 @@ The WebSocket URL includes the last sequence number the client has seen. The hub
 
 ## How predictions are protected
 
-`server/predictions.js` checks authentication and locks the match row while checking and saving a prediction. A fan may predict an upcoming over, but not one that has started. Once an innings ends, fans can predict the next innings' first over until its first delivery starts; at the simulator's three-second cadence, this window is short. A database uniqueness constraint prevents a second prediction by the same fan for that innings and over. The simulator scores predictions after the sixth legal ball or when an innings ends all out or with a winning chase partway through an over: 10 points for the exact bucket and 3 for an adjacent bucket. A signed-in fan can see recent personal choices and points. The brief's wording for the 3-point case should be confirmed with the organisers.
+`server/predictions.js` checks authentication and locks the match row while checking and saving a prediction. A fan may predict an upcoming over, but not one that has started. Once an innings ends, fans can predict the next innings' first over until its first delivery starts; at the simulator's approximately 2.4-second schedule, this window is short. A database uniqueness constraint prevents a second prediction by the same fan for that innings and over. The simulator scores predictions after the sixth legal ball or when an innings ends all out or with a winning chase partway through an over: 10 points for the exact bucket and 3 for an adjacent bucket. A signed-in fan can see recent personal choices and points. The brief's wording for the 3-point case should be confirmed with the organisers.
 
 ## How chat and accounts work
 

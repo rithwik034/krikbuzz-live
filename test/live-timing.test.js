@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessTiming } from '../scripts/live-timing.js';
+import { assessTiming, summarizeCadence } from '../scripts/live-timing.js';
 
 const sample = (start, end, server) => ({ start, end, server, monoStart:start, monoEnd:end });
 
@@ -13,6 +13,13 @@ test('clock uncertainty bounds the worst delivery delay without assuming symmetr
   assert.equal(assessTiming(samples, [{ at:2300, mono:2300, generatedAt:2800 }], 4).status, 'inconclusive');
   assert.equal(assessTiming(samples, [{ at:2600, mono:2600, generatedAt:2800 }], 4).status, 'fail');
   assert.equal(assessTiming(samples, delivery, 1000).status, 'fail');
+});
+
+test('cadence reports each observed gap above the three-second requirement', () => {
+  assert.deepEqual(summarizeCadence([1000,4000,7022,9839]), { count:3, min:2817, max:3022, overLimit:1 });
+  assert.equal(summarizeCadence([1000,NaN]), null);
+  assert.equal(summarizeCadence([1000,999]), null);
+  assert.equal(summarizeCadence([1000]), null);
 });
 
 test('inconsistent or shifted clocks do not produce a passing result', () => {

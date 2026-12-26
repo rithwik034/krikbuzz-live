@@ -22,3 +22,12 @@ export function assessTiming(samples, deliveries, maxSpread, limit = 1000) {
   const upper = Math.max(...deliveries.map(item => item.at - item.generatedAt + high));
   return { status:lower >= limit ? 'fail' : upper < limit ? 'pass' : 'inconclusive', lower, upper, offsetLow:low, offsetHigh:high };
 }
+
+// Generation timestamps share the server clock, so no client clock offset is
+// needed for the gaps. A clock step or missing time makes cadence inconclusive.
+export function summarizeCadence(generated, limit = 3000) {
+  if (generated.length < 2 || !generated.every(Number.isFinite)) return null;
+  const gaps = generated.slice(1).map((time, index) => time - generated[index]);
+  if (gaps.some(gap => gap < 0)) return null;
+  return { count:gaps.length, min:Math.min(...gaps), max:Math.max(...gaps), overLimit:gaps.filter(gap => gap > limit).length };
+}

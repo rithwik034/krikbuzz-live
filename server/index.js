@@ -17,6 +17,7 @@ import { createAskRouter, isGroundedCommentary } from './ai.js';
 import { createCommentaryWorker } from './commentary-worker.js';
 import { createSnapshotRouter } from './snapshot.js';
 import { createSummaryWorker } from './summary-worker.js';
+import { startSimulatorScheduler } from './simulator-scheduler.js';
 import { databaseOptions, preparePrivateSchema } from './database.js';
 import { PLAYER_NAMES } from '../client/match-display.js';
 
@@ -215,7 +216,7 @@ app.use((err, _req, res, _next) => {
 });
 server.listen(Number(process.env.PORT || 3000), () => console.log(`Krikbuzz server listening on port ${process.env.PORT || 3000}`));
 if (process.env.DISABLE_SIMULATOR !== '1') {
-  setInterval(() => { simulateBall().catch(err => console.error('Simulator connection error:', err.message)); }, 3000);
+  startSimulatorScheduler({ simulate: () => simulateBall(), onError: err => console.error('Simulator connection error:', err.message) });
   setInterval(() => { void processCommentary(); }, 3000);
   setInterval(() => { void processSummary(); }, 3000);
 }
