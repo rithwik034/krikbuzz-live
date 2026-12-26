@@ -40,9 +40,12 @@ const timer = setTimeout(() => {
   if (balls === 0 || pongs < minimumPongs) process.exitCode = 1;
   socket.close();
 }, durationMinutes * 60000);
-socket.on('close', () => {
+socket.on('close', (code, reason) => {
   clearInterval(heartbeat);
   clearTimeout(timer);
-  if (Date.now() - started < durationMinutes * 60000 - 1000) { console.error('Connection closed before observation finished'); process.exitCode = 1; }
+  if (Date.now() - started < durationMinutes * 60000 - 1000) {
+    console.error(`Connection closed after ${Math.round((Date.now()-started)/1000)} seconds with code ${code}; observed ${balls} deliveries and ${pongs} heartbeat responses${reason.length ? `; reason: ${reason}` : ''}.`);
+    process.exitCode = 1;
+  }
 });
 socket.on('error', error => { console.error(`WebSocket error: ${error.message}`); process.exitCode = 1; clearInterval(heartbeat); clearTimeout(timer); });
